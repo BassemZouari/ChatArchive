@@ -5,6 +5,7 @@ import type { ChatGptTransport, DiscoveredWorkspace } from "../../src/chatgpt/cl
 import type { ChatGptOperationParameters } from "../../src/chatgpt/endpoints";
 import type { ArchiveFileSystem } from "../../src/core/filesystem";
 import { MemoryArchiveFileSystem } from "../../src/core/filesystem";
+import { hashJson } from "../../src/core/hash";
 import { prettyJson } from "../../src/core/serialization";
 import type { ConversationInventory, JsonValue } from "../../src/core/types";
 import { BRIDGE_PROTOCOL_VERSION, type ApiSuccessResponse } from "../../src/extension/protocol";
@@ -134,7 +135,7 @@ async function fixtureFilesystem(): Promise<MemoryArchiveFileSystem> {
       createTime: 1,
       updateTime: 2,
       memberships: [{ scope: "main" }],
-      listingHashes: ["listing"],
+      listingHashes: [await hashJson({ id: "conversation-1", title: "Synthetic" })],
       listingRecords: [{ id: "conversation-1", title: "Synthetic" }],
     }],
   };

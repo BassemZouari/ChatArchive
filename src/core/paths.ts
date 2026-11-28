@@ -1,3 +1,5 @@
+import { IncrementalSha256 } from "./sha256-stream";
+
 // Adapted from GrokExporter commit 85922d6.
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 
@@ -20,10 +22,20 @@ export function assertSafeRelativePath(path: string): void {
   if (segments.some((segment) => !segment || segment === "." || segment === "..")) throw new Error(`Unsafe relative path: ${path}`);
 }
 
-export function conversationBasePath(conversationId: string): string {
+export function legacyConversationBasePath(conversationId: string): string {
   const path = `conversations/${safePathSegment(conversationId, "missing-id", 160)}`;
   assertSafeRelativePath(path);
   return path;
+}
+
+// Preserve the original directory layout for ordinary IDs. Other IDs occupy
+// a disjoint, fixed-length namespace that cannot collide by case or truncation.
+export function conversationBasePath(conversationId: string): string {
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(conversationId)) throw new Error("Invalid conversation identity.");
+  if (/^[a-z0-9_][a-z0-9_-]{0,99}$/.test(conversationId) && !WINDOWS_RESERVED.test(conversationId)) {
+    return "conversations/" + conversationId;
+  }
+  return "conversations/~id-" + new IncrementalSha256().update(new TextEncoder().encode(conversationId)).digestHex();
 }
 
 export function extensionFromMediaType(mediaType: string | null, bytes?: Uint8Array): string {

@@ -1,3 +1,7 @@
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import path from "node:path";
+import { tmpdir } from "node:os";
+import { inspectLegacy, migrateLegacy, verifyLegacy } from "../../src/offline/legacy-migration";
 import { describe, expect, it, vi } from "vitest";
 
 import { auditArchive } from "../../src/chatgpt/audit";
@@ -80,6 +84,46 @@ describe("deterministic full-scope export integration", () => {
     expect(repeat).toMatchObject({ capturedCount: 0, rebuiltCount: 0, skippedCount: 6, failedCount: 0 });
     expect(repeatTransport.request).not.toHaveBeenCalled();
     expect(await authoritativeHash(filesystem)).toBe(authoritativeBefore);
+  });
+
+  it("migrates a complete synthetic archive produced by the capture engine across all scopes", async () => {
+    const filesystem = new MemoryArchiveFileSystem();
+    const transport = fullTransport();
+    await new ChatGptInventoryEngine({ transport, filesystem, workspace, settings: { ...DEFAULT_INVENTORY_SETTINGS, pageSize: 2 } }).run();
+    await new ChatGptCaptureEngine({ transport, filesystem, workspace, runId: "migration-fixture" }).run();
+    const root = await mkdtemp(path.join(tmpdir(), "chatarchive-full-scope-"));
+    try {
+      const source = path.join(root, "legacy");
+      await mkdir(source);
+      for (const name of await filesystem.listPaths()) {
+        const destination = path.join(source, name);
+        await mkdir(path.dirname(destination), { recursive: true });
+        await writeFile(destination, (await filesystem.readBytes(name))!);
+      }
+      const plan = await inspectLegacy(source);
+      expect(plan.records.map(row => [row.logicalKey, row.status, row.findings])).toEqual(expect.arrayContaining([
+        [workspace.workspaceFingerprint + "/share_share-only", "validated", []],
+      ]));
+      expect(plan.records.filter(row => row.status === "validated")).toHaveLength(6);
+      expect(plan).toMatchObject({ auxiliaryStatus: "validated", conversationStatus: "source_reconciled", accountCompleteness: "unknown" });
+      const target = path.join(root, "migration");
+      await migrateLegacy(source, target, plan.planId);
+      expect(await verifyLegacy(target)).toEqual(plan);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }, 30000);
+
+  it("reports damaged auxiliary metadata and missing account revision evidence", async () => {
+    const filesystem = new MemoryArchiveFileSystem();
+    const transport = fullTransport();
+    await new ChatGptInventoryEngine({ transport, filesystem, workspace, settings: { ...DEFAULT_INVENTORY_SETTINGS, pageSize: 2 } }).run();
+    await new ChatGptCaptureEngine({ transport, filesystem, workspace, runId: "auxiliary-fixture" }).run();
+    await filesystem.writeTextAtomic("projects/project-2/metadata.json", "{}");
+    const manifest = JSON.parse((await filesystem.readText("source/account/artifacts-complete.json"))!);
+    await filesystem.writeTextAtomic(manifest.artifacts[0].revisionPath, "damaged");
+    const report = await auditArchive({ filesystem, extensionVersion: "fixture" });
+    expect(report.terminalState).not.toBe("complete");
+    expect(report.findings.map(f => f.code)).toContain("ACCOUNT_EVIDENCE_UNVERIFIED");
+    expect(report.findings.map(f => f.code)).toContain("PROJECT_ASSET_EVIDENCE_UNVERIFIED");
   });
 
   it("keeps identical provider IDs isolated across selected workspaces and accepts a recognized empty workspace", async () => {

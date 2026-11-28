@@ -1,6 +1,7 @@
 import type { ArchiveFileSystem } from "./filesystem";
+import { preserveAndWrite } from "./recovery";
 import { sha256Hex } from "./hash";
-import { conversationBasePath, safePathSegment } from "./paths";
+import { conversationBasePath, legacyConversationBasePath, safePathSegment } from "./paths";
 import { parseJson, prettyJson } from "./serialization";
 import type { CaptureJournalEntry, CaptureStage, InventoryConversation, JsonValue, SafeFailure } from "./types";
 
@@ -94,6 +95,64 @@ export class CaptureStore {
     return entry;
   }
 
+  async prepareConversationPaths(conversations: InventoryConversation[]): Promise<void> {
+    const occupied = new Map<string, Set<string>>();
+    for (const path of await this.filesystem.listPaths("conversations")) {
+      const base = path.split("/").slice(0, 2).join("/");
+      const key = base.toLowerCase();
+      if (!occupied.has(key)) occupied.set(key, new Set());
+      occupied.get(key)!.add(base);
+    }
+    const keys = new Set<string>();
+    for (const conversation of conversations) {
+      const base = conversationBasePath(conversation.conversationId);
+      const key = base.toLowerCase();
+      if (keys.has(key)) throw new Error("Duplicate conversation path identity.");
+      keys.add(key);
+      const oldBase = legacyConversationBasePath(conversation.conversationId);
+      if (oldBase.toLowerCase() !== key && occupied.has(oldBase.toLowerCase())) {
+        // A different canonical identity can legitimately occupy the old
+        // name. Accept it only with an explicit, matching ownership record.
+        const oldPaths = occupied.get(oldBase.toLowerCase())!;
+        const oldPath = [...oldPaths][0]!;
+        const owner = parseJson<{ schemaVersion: number; conversationId: string; logicalKey: string; workspaceFingerprint: string }>(await this.filesystem.readText(oldPath + "/identity.json"));
+        if (oldPaths.size !== 1 || !owner || owner.schemaVersion !== 1
+          || owner.workspaceFingerprint !== this.workspaceFingerprint
+          || owner.conversationId === conversation.conversationId
+          || typeof owner.conversationId !== "string"
+          || owner.logicalKey !== this.workspaceFingerprint + "/" + owner.conversationId
+          || conversationBasePath(owner.conversationId) !== oldPath) {
+          throw new Error("Legacy conversation path requires explicit identity migration.");
+        }
+      }
+      const existing = occupied.get(key);
+      if (!existing) continue;
+      if (existing.size !== 1 || !existing.has(base)) throw new Error("Ambiguous existing conversation path.");
+      let identified = false;
+      for (const name of ["identity.json", "raw-complete.json", "complete.json"]) {
+        const text = await this.filesystem.readText(base + "/" + name);
+        if (text === undefined) continue;
+        const identity = parseJson<{ conversationId: string; logicalKey: string; workspaceFingerprint: string; schemaVersion: number }>(text);
+        if (!identity || identity.schemaVersion !== 1 || identity.conversationId !== conversation.conversationId
+          || identity.logicalKey !== conversation.logicalKey || identity.workspaceFingerprint !== this.workspaceFingerprint) {
+          throw new Error("Existing conversation identity cannot be verified.");
+        }
+        identified = true;
+      }
+      if (!identified) throw new Error("Existing conversation evidence requires explicit identity recovery.");
+    }
+    // Validate all paths before writing any ownership records.
+    for (const conversation of conversations) {
+      const base = conversationBasePath(conversation.conversationId);
+      if (!await this.filesystem.exists(base + "/identity.json")) {
+        await this.filesystem.writeTextAtomic(base + "/identity.json", prettyJson({
+          schemaVersion: 1, conversationId: conversation.conversationId, logicalKey: conversation.logicalKey,
+          workspaceFingerprint: this.workspaceFingerprint,
+        }));
+      }
+    }
+  }
+
   async writeRawRevision(conversationId: string, kind: "listing" | "detail" | "batch", value: JsonValue): Promise<{ hash: string; path: string }> {
     const content = prettyJson(value);
     const hash = await sha256Hex(content);
@@ -107,7 +166,7 @@ export class CaptureStore {
   async writeRawMarker(marker: RawCompletionMarker): Promise<string> {
     const content = prettyJson(marker);
     const hash = await sha256Hex(content);
-    await this.filesystem.writeTextAtomic(`${conversationBasePath(marker.conversationId)}/raw-complete.json`, content);
+    await preserveAndWrite(this.filesystem, `${conversationBasePath(marker.conversationId)}/raw-complete.json`, content);
     return hash;
   }
 
@@ -120,19 +179,22 @@ export class CaptureStore {
       || marker.logicalKey !== conversation.logicalKey
       || marker.conversationId !== conversation.conversationId
       || marker.workspaceFingerprint !== this.workspaceFingerprint
-      || !sameSet(marker.listingHashes, conversation.listingHashes)) return undefined;
-    const detail = await this.filesystem.readText(marker.detailPath);
+      || !Array.isArray(marker.listingHashes) || !sameSet(marker.listingHashes, conversation.listingHashes)) return undefined;
+    const base = conversationBasePath(conversation.conversationId);
+    if (!/^[a-f0-9]{64}$/.test(marker.detailHash) || marker.detailPath !== base + "/source/detail-" + marker.detailHash + ".json") return undefined;
+    if (marker.batchHash !== null && (!/^[a-f0-9]{64}$/.test(marker.batchHash) || marker.batchPath !== base + "/source/batch-" + marker.batchHash + ".json")) return undefined;
+    const detail = await this.filesystem.readBytes(marker.detailPath);
     if (detail === undefined || await sha256Hex(detail) !== marker.detailHash) return undefined;
     if ((marker.batchHash === null) !== (marker.batchPath === null)) return undefined;
     if (marker.batchHash && marker.batchPath) {
-      const batch = await this.filesystem.readText(marker.batchPath);
+      const batch = await this.filesystem.readBytes(marker.batchPath);
       if (batch === undefined || await sha256Hex(batch) !== marker.batchHash) return undefined;
     }
     return marker;
   }
 
   async writeDerivedText(conversationId: string, name: "conversation.json" | "conversation.md" | "complete.json" | "metadata.json" | "assets.json", content: string): Promise<void> {
-    await this.filesystem.writeTextAtomic(`${conversationBasePath(conversationId)}/${name}`, content);
+    await preserveAndWrite(this.filesystem, `${conversationBasePath(conversationId)}/${name}`, content);
   }
 
   private async requireJournal(): Promise<RunJournal> {

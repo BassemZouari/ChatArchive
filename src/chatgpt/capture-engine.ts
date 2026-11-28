@@ -1,6 +1,11 @@
+import { validateRawConversationEvidence } from "./raw-evidence";
+import { filesystemEvidence, safeProjectId, validateProjectEvidence } from "./auxiliary-validation";
+import { preserveAndWrite } from "../core/recovery";
+import { linkNormalizedAssets, validateConversationProjection, validateDerivedViews } from "./projection-validation";
 import { CaptureStore, type RawCompletionMarker } from "../core/capture-store";
 import type { ArchiveFileSystem } from "../core/filesystem";
 import { sha256Hex } from "../core/hash";
+import { IncrementalSha256 } from "../core/sha256-stream";
 import { renderConversationMarkdown } from "../core/markdown";
 import { conversationBasePath } from "../core/paths";
 import { parseJson, prettyJson } from "../core/serialization";
@@ -24,6 +29,7 @@ export interface ConversationCompletionMarker {
   normalizedHash: string;
   markdownHash: string;
   assetsHash: string;
+  metadataHash?: string;
   assetStatus: "complete" | "partial" | "not_requested";
   normalizerVersion: string;
   completedAt: string;
@@ -81,6 +87,13 @@ export class ChatGptCaptureEngine {
   async run(): Promise<CaptureRunResult> {
     const inventory = this.requireInventory(parseJson<ConversationInventory>(await this.options.filesystem.readText("inventory.json")));
     const store = new CaptureStore(this.options.filesystem, this.options.runId, this.options.workspace.workspaceFingerprint, this.now);
+    const projectIds = new Set<string>();
+    for (const project of inventory.projects ?? []) {
+      if (!safeProjectId(project.projectId) || projectIds.has(project.projectId.toLowerCase()))
+        throw new Error("Unsafe or ambiguous project identity.");
+      projectIds.add(project.projectId.toLowerCase());
+    }
+    await store.prepareConversationPaths(inventory.conversations);
     await store.start();
     const result: CaptureRunResult = {
       runId: this.options.runId,
@@ -116,7 +129,7 @@ export class ChatGptCaptureEngine {
     const rebuild: Array<{ conversation: InventoryConversation; rawMarker: RawCompletionMarker }> = [];
 
     for (const conversation of inventory.conversations) {
-      if (await this.validCompletion(conversation)) {
+      if (await this.validCompletion(store, conversation)) {
         await store.transition(conversation, "complete", { attempt: 0, correlationId: "resume-verified" });
         result.skippedCount += 1;
         continue;
@@ -124,7 +137,8 @@ export class ChatGptCaptureEngine {
       await store.transition(conversation, "pending", { attempt: 1, correlationId: "queued" });
       await store.transition(conversation, "capturing", { attempt: 1, correlationId: "resume-or-fetch" });
       const rawMarker = await store.validRawMarker(conversation);
-      if (rawMarker) rebuild.push({ conversation, rawMarker });
+      if (rawMarker && await validateRawConversationEvidence(path => this.options.filesystem.readText(path),
+          conversationBasePath(conversation.conversationId), conversation, rawMarker, inventory.workspaceFingerprint)) rebuild.push({ conversation, rawMarker });
       else needNetwork.push(conversation);
     }
 
@@ -172,7 +186,6 @@ export class ChatGptCaptureEngine {
         throw error;
       }
     }
-    await this.writeAssetIndex(inventory);
     if (result.capturedCount + result.rebuiltCount + result.skippedCount + result.failedCount !== result.inventoryCount) {
       throw new Error("Capture result counts do not reconcile with inventory.");
     }
@@ -204,6 +217,9 @@ export class ChatGptCaptureEngine {
       retrievalSource: retrieved.source,
       completedAt: this.now().toISOString(),
     };
+    if (!await validateRawConversationEvidence(path => this.options.filesystem.readText(path),
+        conversationBasePath(conversation.conversationId), conversation, rawMarker, this.options.workspace.workspaceFingerprint))
+      throw new Error("Raw conversation evidence could not be reconciled.");
     await store.writeRawMarker(rawMarker);
     return this.derive(store, assetManager, conversation, retrieved.detail, rawMarker, retrieved.correlationId, true);
   }
@@ -219,6 +235,8 @@ export class ChatGptCaptureEngine {
   ): Promise<"complete" | "partial" | "not_requested"> {
     if (!alreadyWriting) await store.transition(conversation, "writing", { attempt: 1, correlationId, rawHash: rawMarker.detailHash });
     this.options.onProgress?.({ phase: "writing", completed: 0, total: 0, conversationId: conversation.conversationId });
+    const sharedAlias = rawMarker.retrievalSource === "shared" && conversation.memberships.some(m => m.scope === "shared" && typeof m.shareId === "string" && conversation.conversationId === "share_" + m.shareId);
+    if (!sharedAlias && (detail.id ?? detail.conversation_id) !== conversation.conversationId) throw new Error("Raw conversation identity mismatch.");
     const normalized = normalizeConversation(detail, conversation, this.options.workspace.workspaceFingerprint);
     if (normalized.findings.some((finding) => finding.severity === "error")) throw new Error(`Normalization produced graph errors for ${conversation.conversationId}.`);
     const assets = this.options.includeAssets === false
@@ -229,6 +247,13 @@ export class ChatGptCaptureEngine {
     const markdown = renderConversationMarkdown(normalized);
     const assetsText = prettyJson(assets);
     const rawMarkerText = prettyJson(rawMarker);
+    const metadataText = prettyJson({
+      logicalKey: conversation.logicalKey,
+      memberships: conversation.memberships,
+      listingHashes: conversation.listingHashes,
+      detailHash: rawMarker.detailHash,
+      normalizerVersion: NORMALIZER_VERSION,
+    });
     const marker: ConversationCompletionMarker = {
       schemaVersion: 1,
       provider: "chatgpt-web",
@@ -241,6 +266,7 @@ export class ChatGptCaptureEngine {
       normalizedHash: await sha256Hex(normalizedText),
       markdownHash: await sha256Hex(markdown),
       assetsHash: await sha256Hex(assetsText),
+      metadataHash: await sha256Hex(metadataText),
       assetStatus: assets.status,
       normalizerVersion: NORMALIZER_VERSION,
       completedAt: this.now().toISOString(),
@@ -248,13 +274,7 @@ export class ChatGptCaptureEngine {
     await store.writeDerivedText(conversation.conversationId, "conversation.json", normalizedText);
     await store.writeDerivedText(conversation.conversationId, "conversation.md", markdown);
     await store.writeDerivedText(conversation.conversationId, "assets.json", assetsText);
-    await store.writeDerivedText(conversation.conversationId, "metadata.json", prettyJson({
-      logicalKey: conversation.logicalKey,
-      memberships: conversation.memberships,
-      listingHashes: conversation.listingHashes,
-      detailHash: rawMarker.detailHash,
-      normalizerVersion: NORMALIZER_VERSION,
-    }));
+    await store.writeDerivedText(conversation.conversationId, "metadata.json", metadataText);
     const markerText = prettyJson(marker);
     await store.writeDerivedText(conversation.conversationId, "complete.json", markerText);
     await store.transition(conversation, "complete", {
@@ -272,46 +292,63 @@ export class ChatGptCaptureEngine {
     return inventory;
   }
 
-  private async validCompletion(conversation: InventoryConversation): Promise<boolean> {
+  private async validCompletion(store: CaptureStore, conversation: InventoryConversation): Promise<boolean> {
     const base = conversationBasePath(conversation.conversationId);
     const marker = parseJson<ConversationCompletionMarker>(await this.options.filesystem.readText(`${base}/complete.json`));
     if (!marker
       || marker.schemaVersion !== 1
       || marker.provider !== "chatgpt-web"
       || marker.logicalKey !== conversation.logicalKey
+      || marker.conversationId !== conversation.conversationId
       || marker.workspaceFingerprint !== this.options.workspace.workspaceFingerprint
       || marker.normalizerVersion !== NORMALIZER_VERSION
       || (this.options.includeAssets !== false && marker.assetStatus !== "complete")
-      || !sameSet(marker.listingHashes, conversation.listingHashes)) return false;
+      || !Array.isArray(marker.listingHashes) || !sameSet(marker.listingHashes, conversation.listingHashes)) return false;
+    const rawMarker = await store.validRawMarker(conversation);
+    if (!rawMarker || marker.detailHash !== rawMarker.detailHash || !marker.metadataHash ||
+        !await validateRawConversationEvidence(path => this.options.filesystem.readText(path), base, conversation, rawMarker,
+          this.options.workspace.workspaceFingerprint)) return false;
     const files: Array<[string, string]> = [
       [`${base}/raw-complete.json`, marker.rawMarkerHash],
       [`${base}/conversation.json`, marker.normalizedHash],
       [`${base}/conversation.md`, marker.markdownHash],
       [`${base}/assets.json`, marker.assetsHash],
+      [base + "/metadata.json", marker.metadataHash],
     ];
     for (const [path, hash] of files) {
-      const content = await this.options.filesystem.readText(path);
+      const content = await this.options.filesystem.readBytes(path);
       if (content === undefined || await sha256Hex(content) !== hash) return false;
+    }
+    const assets = parseJson<import("../core/types").ConversationAssetIndex>(await this.options.filesystem.readText(base + "/assets.json"));
+    if (!assets || assets.schemaVersion !== 1 || assets.conversationId !== conversation.conversationId
+      || assets.status !== marker.assetStatus || !Array.isArray(assets.assets)) return false;
+    try {
+      const raw = parseConversationDetail(JSON.parse((await this.options.filesystem.readText(rawMarker.detailPath))!));
+      const normalized = parseJson<import("../core/types").NormalizedConversation>(await this.options.filesystem.readText(base + "/conversation.json"));
+      if (!validateConversationProjection(raw, conversation, this.options.workspace.workspaceFingerprint, normalized, assets, marker.assetStatus)
+        || !normalized || !validateDerivedViews(conversation, normalized, rawMarker.detailHash, marker.normalizerVersion,
+          await this.options.filesystem.readText(base + "/metadata.json"), await this.options.filesystem.readText(base + "/conversation.md"))) return false;
+    } catch { return false; }
+    for (const asset of assets.assets) {
+      if (asset.status === "not_requested" && marker.assetStatus === "not_requested") continue;
+      if (asset.status !== "complete" || !asset.sha256 || !asset.relativePath || typeof asset.byteSize !== "number") return false;
+      const path = asset.relativePath.replace(/^\.\.\/\.\.\//, "");
+      if (!/^assets\/[a-f0-9]{64}\.[a-z0-9]+$/.test(path) || !path.startsWith("assets/" + asset.sha256 + ".")) return false;
+      try {
+        const hash = new IncrementalSha256();
+        let bytes = 0;
+        for await (const chunk of this.options.filesystem.readByteChunks(path)) {
+          hash.update(chunk);
+          bytes += chunk.byteLength;
+        }
+        if (bytes !== asset.byteSize || hash.digestHex() !== asset.sha256) return false;
+      } catch { return false; }
     }
     return true;
   }
 
   private async writeRunReport(result: CaptureRunResult): Promise<void> {
     await this.options.filesystem.writeTextAtomic(`reports/capture-${this.options.runId}.json`, prettyJson(result));
-  }
-
-  private async writeAssetIndex(inventory: ConversationInventory): Promise<void> {
-    const rows: Array<Record<string, unknown>> = [];
-    for (const conversation of inventory.conversations) {
-      const value = parseJson<{ assets?: Array<Record<string, unknown>> }>(await this.options.filesystem.readText(`${conversationBasePath(conversation.conversationId)}/assets.json`));
-      for (const asset of value?.assets ?? []) rows.push({ logicalKey: conversation.logicalKey, conversationId: conversation.conversationId, ...asset });
-    }
-    for (const project of inventory.projects ?? []) {
-      const value = parseJson<{ assets?: Array<Record<string, unknown>> }>(await this.options.filesystem.readText(`${projectBasePath(project.projectId)}/assets.json`));
-      for (const asset of value?.assets ?? []) rows.push({ logicalKey: `${this.options.workspace.workspaceFingerprint}/project/${project.projectId}`, projectId: project.projectId, ...asset });
-    }
-    rows.sort((left, right) => `${left.logicalKey}\0${left.logicalId}`.localeCompare(`${right.logicalKey}\0${right.logicalId}`));
-    await this.options.filesystem.writeTextAtomic("indexes/assets.jsonl", rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : ""));
   }
 
   private async captureProjectAssets(projects: InventoryProject[], assetManager: ChatGptAssetManager): Promise<{
@@ -333,7 +370,8 @@ export class ChatGptCaptureEngine {
         && existing.projectRawHash === project.rawHash
         && existing.status === expectedStatus
         && existingAssets !== undefined
-        && await sha256Hex(existingAssets) === existing.assetsHash) {
+        && await sha256Hex(existingAssets) === existing.assetsHash
+        && await validateProjectEvidence(filesystemEvidence(this.options.filesystem), project)) {
         const parsed = parseJson<ProjectAssetIndex>(existingAssets);
         assetCount += parsed?.assets.length ?? 0;
         continue;
@@ -351,9 +389,9 @@ export class ChatGptCaptureEngine {
         status: assets.status,
         completedAt: this.now().toISOString(),
       };
-      await this.options.filesystem.writeTextAtomic(`${base}/metadata.json`, prettyJson(project));
-      await this.options.filesystem.writeTextAtomic(`${base}/assets.json`, assetsText);
-      await this.options.filesystem.writeTextAtomic(`${base}/complete.json`, prettyJson(marker));
+      await preserveAndWrite(this.options.filesystem, `${base}/metadata.json`, prettyJson(project));
+      await preserveAndWrite(this.options.filesystem, `${base}/assets.json`, assetsText);
+      await preserveAndWrite(this.options.filesystem, `${base}/complete.json`, prettyJson(marker));
       assetCount += assets.assets.length;
       if (assets.status === "partial") partialProjectCount += 1;
     }
@@ -400,17 +438,4 @@ function safeFailure(error: unknown): SafeFailure {
 function sameSet(left: string[], right: string[]): boolean {
   const sortedRight = [...right].sort();
   return left.length === right.length && [...left].sort().every((value, index) => value === sortedRight[index]);
-}
-
-function linkNormalizedAssets(normalized: ReturnType<typeof normalizeConversation>, assets: Array<{ providerId: string | null; relativePath: string | null; status: string }>): void {
-  const unused = assets.filter((asset) => asset.relativePath && asset.status === "complete");
-  for (const message of normalized.messages) {
-    for (const part of message.parts) {
-      if (part.kind !== "asset" || !part.assetId) continue;
-      const providerId = part.assetId.replace(/^(?:sediment|file-service):\/\//, "");
-      let index = unused.findIndex((asset) => asset.providerId === providerId);
-      if (index < 0) index = unused.findIndex((asset) => asset.providerId === null);
-      if (index >= 0) part.assetPath = unused.splice(index, 1)[0]!.relativePath!;
-    }
-  }
 }
