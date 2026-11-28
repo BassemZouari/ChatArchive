@@ -9,6 +9,12 @@ import { openArchive, conversationView, messageView, messageText, type ArchiveRe
 export const QUERY_COMMANDS = ["stats", "list", "search", "inspect", "export"];
 export const HELP = [
   "ChatArchive offline technical preview",
+  "  catalog-init CATALOG",
+  "  catalog-register CATALOG SNAPSHOT --scope LABEL",
+  "  catalog-list CATALOG | catalog-verify CATALOG",
+  "  catalog-revisions CATALOG SCOPE CONVERSATION-ID",
+  "  catalog-search CATALOG --query TEXT [--limit N]",
+  "  catalog-inspect CATALOG SNAPSHOT-ID CONVERSATION-ID [--branch all|selected]",
   "  import SOURCE DESTINATION",
   "  import-pionxzh JSON-FILE|FLAT-JSON-DIRECTORY DESTINATION",
   "  verify ARCHIVE",
@@ -102,7 +108,7 @@ async function exportTo(root: string, output: string, produce: (write: Writer) =
   } finally { await rm(staging,{recursive:true,force:true}); }
 }
 
-export async function runQuery(command: string, args: string[]): Promise<number> {
+export async function runQuery(command: string, args: string[], expected?: {archiveId: string; recordSha256: string}): Promise<number> {
   let parsed;
   try {
     parsed = parseArgs({ args, allowPositionals:true, strict:true, options: {
@@ -127,6 +133,7 @@ export async function runQuery(command: string, args: string[]): Promise<number>
   const query = v.query?.toLowerCase();
   process.stderr.write("Verifying archive evidence...\n");
   const archive = await openArchive(input);
+  if (expected && archive.summary.archiveId !== expected.archiveId) throw new Error("Registered archive identity mismatch");
   const {unresolved,...summary} = archive.summary;
   if (command === "stats") {
     await stdout(JSON.stringify({...summary,unresolved},null,2)+"\n");
@@ -134,6 +141,7 @@ export async function runQuery(command: string, args: string[]): Promise<number>
   }
   async function* rows(): AsyncGenerator<Row> {
     for await (const record of archive.records(inspectId ?? v.id)) {
+      if (expected && record.provenance.recordSha256 !== expected.recordSha256) throw new Error("Registered revision mismatch");
       const c = record.conversation;
       const available = messages(record,branch);
       const titleMatches = query === undefined || (c.title ?? "").toLowerCase().includes(query);

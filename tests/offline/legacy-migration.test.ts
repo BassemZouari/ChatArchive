@@ -84,6 +84,11 @@ describe("legacy evidence migration", () => {
     expect(plan).toMatchObject({ validated: 1, unresolved: 0, conversationStatus: "source_reconciled" });
     expect(run("migrate-legacy", source, target, plan.planId)).toEqual(plan);
     expect(run("verify-legacy", target)).toEqual(plan);
+    const catalog = path.join(path.dirname(target), "catalog");
+    run("catalog-init", catalog);
+    expect(run("catalog-register", catalog, target, "--scope", "legacy").observations).toBe(1);
+    expect(run("catalog-verify", catalog).observations).toBe(1);
+    expect(run("catalog-inspect", catalog, plan.planId, "Case")).toEqual(run("inspect", target, "Case"));
   }), 30000);
   it("plans read-only and preserves exact historical bytes at canonical logical identity", async () => fixture(async (source, target) => {
     const before = await readFile(path.join(source, "inventory.json"));

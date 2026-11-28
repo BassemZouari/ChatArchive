@@ -1,4 +1,5 @@
 import { queryOrdered } from "./ordered-query";
+import { CATALOG_COMMANDS, runCatalog } from "./catalog";
 import { HELP, QUERY_COMMANDS, runQuery, safeUsageMessage } from "./commands";
 import { OFFLINE_VERSION } from "./version";
 import { inspectLegacy, migrateLegacy, verifyLegacy } from "./legacy-migration";
@@ -17,6 +18,8 @@ try {
     const result=await queryOrdered(input,command==="search-ordered"?{query:extra[0]!}:{id:output!,revision:extra[0]!});
     console.log(JSON.stringify(result,null,2));
     process.exitCode=command==="inspect-ordered" && !result.count?1:result.orderedStatus==="partial"?2:0;
+  } else if (CATALOG_COMMANDS.includes(command)) {
+    process.exitCode = await runCatalog(command, process.argv.slice(3));
   } else if (QUERY_COMMANDS.includes(command)) {
     process.exitCode = await runQuery(command, process.argv.slice(3));
   } else if (command === "plan-legacy" || command === "migrate-legacy" || command === "verify-legacy") {

@@ -60,3 +60,20 @@ Repository development only: npm run test:controlled -- --keep runs a local synt
 ## Native external JSON snapshots (preview.4 candidate)
 
 Use import-pionxzh JSON-FILE DESTINATION or import-pionxzh FLAT-JSON-DIRECTORY DESTINATION for existing local pionxzh JSON. Use verify, stats, list, search, inspect and export unchanged against the resulting archive. JSON and CSV views retain declared acquisition provenance and supplied archive/project metadata. Original source files are unchanged; JSON output is a derived query view, not a lossless raw dump. See OFFLINE_IMPORT.md for batch checks, revision handling, scope and limitations.
+
+## Unified snapshot catalog (preview.6 candidate)
+
+Create a new private catalog directory with an existing parent, separate from every snapshot and the application. The catalog uses the built-in Node 24 SQLite runtime. Supply a scope label (1-64 ASCII letters, digits, underscores or hyphens) when registering snapshots; use the same label only when you explicitly know they belong to the same comparison scope.
+
+    .\chatarchive.cmd catalog-init "D:\Personal\catalog"
+    .\chatarchive.cmd catalog-register "D:\Personal\catalog" "D:\Personal\snapshot-one" --scope personal
+    .\chatarchive.cmd catalog-register "D:\Personal\catalog" "D:\Personal\snapshot-two" --scope personal
+    .\chatarchive.cmd catalog-list "D:\Personal\catalog"
+    .\chatarchive.cmd catalog-verify "D:\Personal\catalog"
+    .\chatarchive.cmd catalog-search "D:\Personal\catalog" --query "project" --limit 100
+    .\chatarchive.cmd catalog-revisions "D:\Personal\catalog" personal CONVERSATION-ID
+    .\chatarchive.cmd catalog-inspect "D:\Personal\catalog" SNAPSHOT-ID CONVERSATION-ID --branch all
+
+Register and verify reconstruct source evidence. A registration is an immutable snapshot identity and canonical location; a conflicting path, scope, or revision is refused. Revisions identify exact raw-record bytes by SHA-256, not semantic equivalence or a latest/authoritative revision. Equal raw hashes still have distinct observation provenance. List and revisions return cached registration metadata, not a current verification claim. Search verifies each snapshot and checks its registered observations before emitting results; the default 100 (maximum 1000) matching observations are returned in deterministic scan order, with an exact matched count and explicit truncation flag. Inspection checks the selected registered snapshot and revision before returning the same graph view as inspect. Partial registered sources cause exit 2 for registration, list, verify and search; scoped revision and inspection results reflect the relevant scope/snapshot. Exit 1 means failed. Limits are 1000 snapshots and 100000 valid observations per catalog.
+
+No full-text index yet: search is a verified linear scan and may be slow. No source mutation, automatic relocation, automatic latest selection, cross-scope merge, encryption or live capture. Keep snapshots in separate private directories and retain an independent private list of registration paths and scope labels. To rebuild a catalog, create a new directory and re-register the original snapshots. Never delete original evidence to recover a database. Do not run concurrent external writers.
