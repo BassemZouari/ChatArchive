@@ -111,6 +111,11 @@ describe("offline CLI workflow",()=>{
       expect(output.messages).toHaveLength(count);
       expect(output.messages[0].messageId).toBe("message-0");
       expect(output.messages.at(-1).messageId).toBe("message-499");
+      // Verify every lookup, including a missing update property and explicit null.
+      for (let i = 0; i < count; i++) {
+        expect(output.messages[i].messageCreated.originalJson).toBe(i%3?String(1700000000+i):"null");
+        expect(output.messages[i].messageUpdated.originalJson).toBeNull();
+      }
       expect(JSON.parse(run(0,"list",archive,"--from","2023-01-01")).count).toBe(0);
       const file=path.join(root,"filtered.json");
       run(0,"export",archive,"--output",file,"--from","2023-01-01");

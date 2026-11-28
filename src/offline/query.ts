@@ -96,8 +96,27 @@ export async function openArchive(input: string): Promise<{root: string; summary
       }
       const tree: Node | undefined = parseTree(raw);
       if (!tree) throw new Error("Missing original record");
+      // Build the mapping index lazily: list/search need only conversation timestamps.
+      // A linear property lookup for every message otherwise makes long graph exports quadratic.
+      let messageNodes: Map<string, Node> | undefined;
       yield { conversation, provenance, originalToken(field, nodeId) {
-        const node = findNodeAtLocation(tree, nodeId === undefined ? [field] : ["mapping", nodeId, "message", field]);
+        let node: Node | undefined;
+        if (nodeId === undefined) {
+          node = findNodeAtLocation(tree, [field]);
+        } else {
+          if (!messageNodes) {
+            messageNodes = new Map();
+            for (const property of findNodeAtLocation(tree, ["mapping"])?.children ?? []) {
+              const [key, value] = property.children ?? [];
+              if (key && typeof key.value === "string" && value) {
+                const message = findNodeAtLocation(value, ["message"]);
+                if (message) messageNodes.set(key.value, message);
+              }
+            }
+          }
+          const message = messageNodes.get(nodeId);
+          node = message ? findNodeAtLocation(message, [field]) : undefined;
+        }
         return node ? raw.slice(node.offset, node.offset + node.length) : null;
       }};
     }

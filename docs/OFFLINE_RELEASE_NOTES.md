@@ -1,4 +1,4 @@
-# ChatArchive 0.2.0-preview.4 (local candidate)
+# ChatArchive 0.2.0-preview.5 (local candidate)
 
 **Technical preview — local supplied-data and synthetic validation.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
 
@@ -10,10 +10,15 @@
 - Plan, migrate and verify supported historical legacy archive evidence separately.
 - Portable Windows and Linux launchers, bundled locked MIT dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
 
-## Changes since preview.3
+## Changes since preview.4
+
+- Index message nodes lazily for original timestamp lookup in long graph exports.
+- Avoid a redundant JSON serialization and parse of each normalized record before canonical serialization. Snapshot format, verification rules and resource limits are unchanged.
+
+## Earlier preview.4 changes
 
 - Native import-pionxzh command accepts original JSON filenames, individual graph objects and arrays in a single file or flat directory. Separate user-declared acquisition provenance; immutable original bytes and explicit missing batch warnings.
-- Existing graph retrieval and verification operate on third-party snapshots; one real user-supplied conversation reconciled locally. Automated tests remain synthetic.
+- Existing graph retrieval and verification operate on third-party snapshots; real user-supplied single-conversation and multi-conversation datasets reconciled locally. Automated tests remain synthetic.
 
 ## Earlier preview.3 changes
 
