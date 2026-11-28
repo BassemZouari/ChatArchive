@@ -209,7 +209,7 @@ function parseMappingNode(value: unknown, key: string): ChatGptMappingNode {
   };
 }
 
-function parseMessage(value: unknown, nodeId: string): ChatGptMessage {
+export function parseMessage(value: unknown, nodeId: string): ChatGptMessage {
   const object = requireRecord(value, `mapping node ${nodeId}.message`);
   const author = requireRecord(object.author, `mapping node ${nodeId}.message.author`);
   const content = requireRecord(object.content, `mapping node ${nodeId}.message.content`);

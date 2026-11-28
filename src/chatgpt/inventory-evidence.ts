@@ -1,3 +1,4 @@
+import { normalizeProjectCursor } from "./project-cursor";
 import { isJsonObject, stableStringify } from "../core/json";
 import { safePathSegment } from "../core/paths";
 import { IncrementalSha256 } from "../core/sha256-stream";
@@ -9,7 +10,6 @@ const digest = (value: string) => new IncrementalSha256().update(new TextEncoder
 const jsonHash = (value: JsonObject) => digest(stableStringify(value));
 const id = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const cursor = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9._~-]{1,512}$/.test(value);
 const membership = (scope: string, project = "", share = "") => JSON.stringify([scope, project, share]);
 
 /** Validate recorded chains against already hash-checked page bodies. No provider access. */
@@ -76,8 +76,9 @@ export function reconcileInventoryChains(inventory: JsonObject, pages: Page[]): 
       if (record.orderedIdHash !== digest(ids.join("\n"))) return false;
       if (scope === "project") {
         if ((record.request.cursor ?? null) !== next || (!projectIndex && record.request.projectId !== project)) return false;
-        const returned = body.cursor ?? null;
-        if (returned !== null && (!cursor(returned) || returned === next || seenCursors.has(returned) || !ids.length)) return false;
+        let returned: string | null;
+        try { returned = normalizeProjectCursor(body.cursor); } catch { return false; }
+        if (returned !== null && (returned === next || seenCursors.has(returned) || !ids.length)) return false;
         if (record.nextCursor !== returned) return false;
         if (returned === null) terminal = "cursor_exhausted";
         else seenCursors.add(returned);
