@@ -14,8 +14,8 @@ const MAX_OBSERVATIONS = LIMITS.records;
 const hash = /^[a-f0-9]{64}$/;
 const scopeName = /^[A-Za-z0-9_-]{1,64}$/;
 
-type Snapshot = { id: string; location: string; scope: string; kind: string; status: string; counts: string };
-type Observation = {
+export type Snapshot = { id: string; location: string; scope: string; kind: string; status: string; counts: string };
+export type Observation = {
   conversationId: string; revision: string; sourceFile: string; sourceOrdinal: number | null; sourceSha256: string;
 };
 type Match = ReturnType<typeof conversationView> & { scope: string; revision: string };
@@ -34,12 +34,12 @@ CREATE TABLE observations (
 CREATE INDEX observation_identity ON observations(conversationId, revision);
 `;
 
-function connect(filename: string, readOnly: boolean) {
+export function connect(filename: string, readOnly: boolean) {
   const db = new DatabaseSync(filename, { readOnly, allowExtension: false, enableForeignKeyConstraints: true, timeout: 5000 });
   db.exec("PRAGMA trusted_schema=OFF");
   return db;
 }
-function transaction<T>(db: DatabaseSync, f: () => T): T {
+export function transaction<T>(db: DatabaseSync, f: () => T): T {
   db.exec("BEGIN IMMEDIATE");
   try {
     const value = f();
@@ -56,7 +56,7 @@ async function exists(filename: string) {
     throw error;
   });
 }
-async function init(input: string) {
+export async function createCatalogDirectory(input: string) {
   const absolute = path.resolve(input);
   const name = path.basename(absolute);
   if (!name || name === "." || name === "..") throw new Error("Invalid catalog directory");
@@ -67,10 +67,14 @@ async function init(input: string) {
   await checkOutsideRepo(root);
   for (let parent = path.dirname(root); ; parent = path.dirname(parent)) {
     if (await exists(path.join(parent, "archive.json")) || await exists(path.join(parent, "migration.json")) ||
-        await exists(path.join(parent, FILE))) throw new Error("Keep catalog separate from evidence and other catalogs");
+        await exists(path.join(parent, FILE)) || await exists(path.join(parent, "search.sqlite"))) throw new Error("Keep catalog separate from evidence and other catalogs");
     if (parent === path.dirname(parent)) break;
   }
   await mkdir(root, { mode: 0o700 }); // exclusive, preserve an interrupted directory
+  return root;
+}
+async function init(input: string) {
+  const root = await createCatalogDirectory(input);
   const filename = path.join(root, FILE);
   const db = connect(filename, false);
   try {
@@ -82,7 +86,7 @@ async function init(input: string) {
   await chmod(filename, 0o600);
   return root;
 }
-async function openCatalog(input: string, readOnly = true) {
+export async function openCatalog(input: string, readOnly = true) {
   const root = await externalDirectory(input);
   const filename = path.join(root, FILE);
   const info = await lstat(filename);
@@ -99,14 +103,14 @@ async function openCatalog(input: string, readOnly = true) {
     return { root, db };
   } catch (error) { db.close(); throw error; }
 }
-function snapshots(db: DatabaseSync): Snapshot[] {
+export function snapshots(db: DatabaseSync): Snapshot[] {
   return db.prepare("SELECT id,location,scope,kind,status,counts FROM snapshots ORDER BY id").all() as unknown as Snapshot[];
 }
-function observations(db: DatabaseSync, id: string): Observation[] {
+export function observations(db: DatabaseSync, id: string): Observation[] {
   const rows = db.prepare("SELECT conversationId,revision,sourceFile,sourceOrdinal,sourceSha256 FROM observations WHERE snapshot_id=?").all(id) as unknown as Observation[];
   return rows.sort((a,b) => a.conversationId < b.conversationId ? -1 : a.conversationId > b.conversationId ? 1 : 0);
 }
-function checkSeparate(catalog: string, snapshot: string) {
+export function checkSeparate(catalog: string, snapshot: string) {
   if (within(catalog, snapshot) || within(snapshot, catalog)) throw new Error("Catalog and snapshot overlap");
 }
 async function scan(catalog: string, location: string, scope: string, query?: string, limit = 0) {

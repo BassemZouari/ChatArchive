@@ -1,3 +1,4 @@
+import { INDEX_COMMANDS, runIndex, IndexError } from "./indexed";
 import { queryOrdered } from "./ordered-query";
 import { CATALOG_COMMANDS, runCatalog } from "./catalog";
 import { HELP, QUERY_COMMANDS, runQuery, safeUsageMessage } from "./commands";
@@ -18,6 +19,8 @@ try {
     const result=await queryOrdered(input,command==="search-ordered"?{query:extra[0]!}:{id:output!,revision:extra[0]!});
     console.log(JSON.stringify(result,null,2));
     process.exitCode=command==="inspect-ordered" && !result.count?1:result.orderedStatus==="partial"?2:0;
+  } else if (INDEX_COMMANDS.includes(command)) {
+    process.exitCode = await runIndex(command, process.argv.slice(3));
   } else if (CATALOG_COMMANDS.includes(command)) {
     process.exitCode = await runCatalog(command, process.argv.slice(3));
   } else if (QUERY_COMMANDS.includes(command)) {
@@ -52,6 +55,6 @@ try {
     code === "ENOENT" ? "Input or destination parent not found. Check both paths." :
     code === "EACCES" || code === "EPERM" ? "Filesystem permission denied. Check the selected paths and filesystem." :
     code === "ENOSPC" ? "Insufficient disk space. Preserve the original evidence and use a new destination." : undefined;
-  console.error(safeUsageMessage(error) ?? filesystemHint ?? "Operation failed. Check input format, integrity, resource limits and destination permissions. Existing evidence is preserved; export requires a new file outside the archive and installation. See --help.");
+  console.error((error instanceof IndexError ? error.message : safeUsageMessage(error)) ?? filesystemHint ?? "Operation failed. Check input format, integrity, resource limits and destination permissions. Existing evidence is preserved; export requires a new file outside the archive and installation. See --help.");
   process.exitCode = 1;
 }

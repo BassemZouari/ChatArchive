@@ -1,0 +1,28 @@
+# ADR 0004: Derived full-text discovery and verified retrieval
+
+Status: proposed (preview.7).
+
+## Context and decision
+
+ADR 0003 preserves a verified source registry. Rebuilding all source snapshots for every query is expensive. Introduce a separate, versioned SQLite search index, without migrating or mutating the preview.6 catalog. A search index is bound to one canonical catalog directory, but all source evidence remains in its original snapshots. Use SQLite FTS5 external-content tables with the unicode61 tokenizer for ranked message discovery, plus ordinary relational indexes for identity and metadata. Use JavaScript case-folded substring matching against cached projected text for existing literal semantics. No external service, embeddings or network requests.
+
+Index all validated graph observations, including distinct historical revisions. Preserve raw-record hash, source-file hash/name/ordinal, snapshot, scope, conversation and node identities, normalized role, branch membership, parent/child references, original timestamp tokens and projected numeric times. Project IDs are supplied by normalized memberships or raw gizmo_id; no inferred project names. Identical observations remain separate rows: identical raw bytes can be observed under different adapters/normalizer versions or scopes, so safe text reuse would require an explicit projection identity and observation join. FTS external content avoids a second copy of the entire body; further deduplication is deferred. Only searchable normalized text is cached, not raw content or full structured parts.
+
+## Trust and verification
+
+- index-search/status: cached discovery only, labeled indexed_not_reverified, including provenance and index generation. No source integrity claim; the result can be stale or derived-data corruption can alter recall. Status checks registered metadata and pending snapshots, not source evidence. Discovery can operate without mounted sources.
+- index-message/conversation: verify the complete selected source snapshot using the established openArchive path, check exact registered snapshot and raw-record revision identity (and message identity for a message), and materialize content from that source rather than the index. A missing or damaged source is a failure, never an authoritative cached fallback.
+- index-verify: SQLite integrity and foreign keys, FTS external-content integrity checks, catalog registration comparison, full source verification, and independently recomputed indexed rows and counts. Pending catalog registrations are explicit partial coverage.
+- catalog-search and catalog-verify retain their previous semantics. Full verification is deliberately not implied by a timestamp, file existence, cache flag or successful search.
+
+Threat model: user-controlled private directories and immutable source snapshots; accidental corruption is detected by explicit verification. Hostile local writers who can rewrite database, manifests and source together are outside the trust model. No encryption or authenticated acquisition claim. Treat archived text as untrusted data; retrieval never executes it. No network.
+
+## Transactions and limits
+
+Sync verifies a newly registered snapshot, compares all observation identities/provenance with the catalog, then writes its conversations, messages and FTS terms in one SQLite transaction. Multiple snapshots commit independently; interrupted sync may leave earlier complete commits, never a partial successful snapshot. Existing registrations are compared without rereading source; use explicit index-verify to recheck old sources. Sync holds a catalog read transaction and an index writer lock per snapshot. Readers see committed state; concurrent writers serialize with bounded busy timeout. Catalog/index separation and exclusive directory creation prevent in-place migration. Rebuild into a new directory from the catalog. Preserve existing index for diagnostics.
+
+Index generation advances once per added snapshot. Pagination is deterministic within a generation and offset pages require the generation; restart on change. Message FTS results rank by bm25 (lower is better), ties by snapshot, conversation, node; conversation FTS results are unranked deterministic identity order. Phrase uses escaped whole input; tokens quote whitespace-delimited terms and AND them (punctuation inside a term is tokenized by unicode61). No arbitrary FTS syntax. Literal substring uses JavaScript lowercasing, not token matching. Search returns up to 100 rows with 512-character previews; offset bounded to 10,000, query to 512 characters, index to one million messages and 2 GiB of title/body UTF-8 bytes. Complete context uses ancestors and explicit descendant leaf or selected current path, never guesses an alternative continuation. At most 20 messages on either side; oversized complete results refused rather than truncated (16 MiB serialized data). These are logical limits, not a disk-space guarantee.
+
+## Alternatives and acceptance
+
+Ordinary indexes alone cannot provide ranked token search; FTS5 is built into the pinned Node runtime and avoids a separate service. Trigram indexing for faster substring search adds disk and tokenization trade-offs; benchmark before introducing. A streaming compact content-addressed archive is a separate schema migration and remains deferred. Verify synthetic branches, exact numeric tokens, filters, partial sources, stale generation, concurrency, corrupt FTS/content, interrupted/refused indexing, rebuild, real corpus comparison, and Windows/Linux CI. Search targets are evaluated separately from authoritative retrieval.
