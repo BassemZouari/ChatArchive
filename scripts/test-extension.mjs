@@ -383,14 +383,19 @@ try {
   const firstTreeHash = await dashboard.evaluate(hashAuthoritativeArchiveTree);
   assert(firstTreeHash.pathCount >= 18 && typeof firstTreeHash.hash === "string", "Packaged dashboard did not publish the expected archive tree.");
   await dashboard.locator("#revalidate").click();
-  await dashboard.locator('#status[data-state="complete"]').waitFor();
+  await dashboard.locator('#status[data-state="complete"]').filter({ hasText: "Revalidation complete" }).waitFor();
+  await dashboard.locator("#revalidate:not([disabled])").waitFor();
   const secondTreeHash = await dashboard.evaluate(hashAuthoritativeArchiveTree);
   assert(secondTreeHash.hash === firstTreeHash.hash, "Revalidate-only changed authoritative conversation/archive bytes.");
+  // Cancellation is cooperative at the next request boundary. Explicitly
+  // enable another chain; cancelling the final response is a different case.
+  await dashboard.locator("#scope-archived").check();
   const listingRequestsBeforeCancel = conversationListingRequests;
   heldResponse = holdNext("listing");
   await dashboard.locator("#run-inventory").click();
   await waitForArrival(heldResponse);
   await dashboard.locator("#cancel-run:not([disabled])").click();
+  await dashboard.locator("#pause-run[disabled]").waitFor();
   heldResponse.release();
   await dashboard.locator('#status[data-state="error"]').waitFor();
   assert((await dashboard.locator("#status").textContent())?.includes("cancelled"), "Cancellation did not reach a terminal cancelled state.");
