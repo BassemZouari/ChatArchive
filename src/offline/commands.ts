@@ -10,6 +10,7 @@ export const QUERY_COMMANDS = ["stats", "list", "search", "inspect", "export"];
 export const HELP = [
   "ChatArchive offline technical preview",
   "  import SOURCE DESTINATION",
+  "  import-pionxzh JSON-FILE|FLAT-JSON-DIRECTORY DESTINATION",
   "  verify ARCHIVE",
   "  stats ARCHIVE",
   "  list ARCHIVE [--query TEXT] [--from DATE] [--to DATE] [--branch all|selected]",
@@ -72,8 +73,8 @@ export function csvCell(value: unknown): string {
   if (typeof value === "string" && (/^[\s\uFEFF]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/.test(text))) text = "'" + text;
   return '"' + text.replaceAll('"','""') + '"';
 }
-const conversationColumns = ["conversationId","logicalKey","title","validationStatus","created","updated","currentNodeId","messageCount","provenance","branch","rootNodeIds","nodes","messages","findings"];
-const messageColumns = [...conversationColumns.slice(0,9),"messageId","nodeId","parentNodeId","childNodeIds","role","selected","messageCreated","messageUpdated","content","parts"];
+const conversationColumns = ["conversationId","logicalKey","title","validationStatus","created","updated","currentNodeId","messageCount","provenance","branch","rootNodeIds","nodes","messages","findings","sourceMetadata"];
+const messageColumns = [...conversationColumns.slice(0,9),"messageId","nodeId","parentNodeId","childNodeIds","role","selected","messageCreated","messageUpdated","content","parts","sourceMetadata"];
 function markdownRow(row: Row): string {
   const metadata = { ...row };
   delete metadata.content; delete metadata.parts; delete metadata.messages;
@@ -149,7 +150,8 @@ export async function runQuery(command: string, args: string[]): Promise<number>
   process.stderr.write("Reading validated records...\n");
   let count = 0;
   const produce = async (write: Writer) => {
-    const columns = unit === "messages" ? messageColumns : conversationColumns;
+    const allColumns = unit === "messages" ? messageColumns : conversationColumns;
+    const columns = summary.kind === "chatarchive-pionxzh-snapshot" ? allColumns : allColumns.filter(key => key !== "sourceMetadata");
     if (format === "json") await write(JSON.stringify({...summary,branch,unit}).slice(0,-1)+',"rows":[\n');
     else if (format === "csv") await write([...columns,"archiveConversationStatus","accountCompleteness"].map(csvCell).join(",")+"\r\n");
     else await write("# ChatArchive export\n\nArchive status: "+summary.conversationStatus+"; account completeness: unknown.\n\n");

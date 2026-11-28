@@ -6,11 +6,11 @@ ChatArchive is an independently maintained, pre-release local conversation archi
 
 ## Supported acquisition direction
 
-Request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. A source-build offline importer is available for supported conversation JSON formats; see [offline import](docs/OFFLINE_IMPORT.md). It is a pre-release candidate. The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
+ChatArchive accepts locally supplied pionxzh/chatgpt-exporter JSON via the explicit import-pionxzh command. It does not install or operate that exporter, authenticate, or make provider requests. Official exports are an optional alternative: request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. A source-build offline importer is available for supported conversation JSON formats; see [offline import](docs/OFFLINE_IMPORT.md). It is a pre-release candidate. The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
 
 ## Offline technical preview
 
-Build the portable offline package with `npm run package:offline` after installing the locked development dependencies. Extract the resulting ChatArchive offline ZIP outside the repository. Node.js 24 is the only runtime prerequisite; no npm install or browser is needed to run it. See [offline CLI guide](docs/OFFLINE_CLI.md) for import, verification, search, inspection, CSV/JSON/Markdown exports and legacy migration. Synthetic validation only; not a general release or a supported live capture product.
+Build the portable offline package with `npm run package:offline` after installing the locked development dependencies. Extract the resulting ChatArchive offline ZIP outside the repository. Node.js 24 is the only runtime prerequisite; no npm install or browser is needed to run it. See [offline CLI guide](docs/OFFLINE_CLI.md) for import, verification, search, inspection, CSV/JSON/Markdown exports and legacy migration. One user-supplied third-party conversation was locally imported and reconciled; broader real datasets remain unverified. Automated tests use synthetic fixtures only. Not a general release or a supported live capture product.
 
 ## Development setup
 

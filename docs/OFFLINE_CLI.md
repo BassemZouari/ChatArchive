@@ -54,3 +54,8 @@ A migrated legacy snapshot can contain separate ordered-history evidence from th
 Both commands emit JSON to stdout, read only a verified migrated snapshot, and independently reconstruct ordered evidence. Graph and ordered status are separate; exit 0 means no ordered evidence problem was found (status may be absent), 2 means some ordered evidence is unresolved, 1 means failed or requested revision not found. They never report account-wide or full-branch completeness. Existing graph CSV/Markdown export and date filtering do not apply to ordered observations; inspect-ordered provides structured JSON retrieval. The initial candidate is not an authorized live acquisition feature.
 
 Repository development only: npm run test:controlled -- --keep runs a local synthetic browser workflow and retains a new temporary fixture source and verified snapshot for inspection. See docs/ACQUISITION_COMPATIBILITY.md in the source tree. This does not use a signed-in session, provider endpoint, official account export, or real account data.
+
+
+## Native external JSON snapshots (preview.4 candidate)
+
+Use import-pionxzh JSON-FILE DESTINATION or import-pionxzh FLAT-JSON-DIRECTORY DESTINATION for existing local pionxzh JSON. Use verify, stats, list, search, inspect and export unchanged against the resulting archive. JSON and CSV views retain declared acquisition provenance and supplied archive/project metadata. Original source files are unchanged; JSON output is a derived query view, not a lossless raw dump. See OFFLINE_IMPORT.md for batch checks, revision handling, scope and limitations.

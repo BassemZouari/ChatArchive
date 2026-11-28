@@ -1,6 +1,6 @@
 # Offline import and legacy migration
 
-Official user-requested ChatGPT data export is the supported acquisition workflow. The importer has no network access. See https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data and https://help.openai.com/en/articles/20001279-exporting-data-from-a-chatgpt-edu-workspace. JSON/numbered file availability is documented; an exhaustive schema is not.
+Locally supplied pionxzh/chatgpt-exporter graph JSON and official user-requested ChatGPT data export files are supported input sources. The importer has no network access. See https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data and https://help.openai.com/en/articles/20001279-exporting-data-from-a-chatgpt-edu-workspace. JSON/numbered file availability is documented; an exhaustive schema is not.
 
 From the repository root, with the pinned toolchain and locked dependencies:
 
@@ -16,10 +16,24 @@ Output: source/ contains exact selected bytes; records/ normalized JSON; archive
 
 Exit 0: reconciled; 2: partial snapshot; 1: refused/failed. Logs show aggregate counts. Rerun verifies the deterministic tree; changed, damaged, unsupported or interrupted destinations are refused without overwrite. Verify regenerates from preserved source and compares hashes. This checks consistency, not authenticity against a malicious local writer. Keep private data out of version control.
 
-Limits: 128 MiB per JSON file, 1 GiB total selected input, 1000 selected files, 100000 entries and records, nesting 128, 2 million JSON tokens per source, 16 MiB raw record, 2 GiB projections. The same parser limits apply to the completion manifest before publication; over-limit manifests are refused. JSON files are parsed individually in memory; larger files require future streaming support. ZIP reading uses yauzl lazy entries, strict filenames, size and CRC checks; jsonc-parser checks duplicate members and depth before JSON.parse. Only selected fixed filenames are written. Concurrent hostile local modifications are outside the supported model. Keep directories under user control.
+Limits: 128 MiB per JSON file, 1 GiB total selected input, 1000 selected files, 100000 entries and records, nesting 128, 2 million JSON tokens per source, 16 MiB raw record, 2 GiB projections. The same parser limits apply to the completion manifest before publication; over-limit manifests are refused. JSON files are parsed individually in memory; larger files require future streaming support. ZIP reading uses yauzl lazy entries, strict filenames, size and CRC checks; jsonc-parser checks duplicate members and depth before JSON.parse. Only selected validated root filenames are written. Concurrent hostile local modifications are outside the supported model. Keep directories under user control.
 
-The inherited browser archive remains a separate format. See ADR 0002. Tests use synthetic data only; real export compatibility has not been verified.
+The inherited browser archive remains a separate format. See ADR 0002. Automated tests use synthetic data only. One actual user-supplied third-party JSON conversation has passed local direct import and reconciliation; this is not evidence of account-wide coverage or real official-export compatibility.
 
+
+## Native pionxzh JSON import (preview.4 candidate)
+
+    node dist/offline/cli.mjs import-pionxzh "ChatGPT-Example_Title.json" "NEW-SNAPSHOT"
+    node dist/offline/cli.mjs verify "NEW-SNAPSHOT"
+    node dist/offline/cli.mjs list "NEW-SNAPSHOT"
+
+Use the explicit command to attribute an existing local file to pionxzh/chatgpt-exporter. It accepts a single JSON file or a dedicated flat directory of JSON files: raw graph objects (JSON ZIP individual records after extraction) and arrays (single-conversation JSON and batch JSON). Names need not be changed. All root JSON files in a chosen directory are selected; keep unrelated JSON outside it. Nested JSON, symbolic links, ambiguous names and unsafe filenames are refused. ZIP itself is not accepted for this command; extract only trusted data separately. Original selected file names, bytes and hashes are preserved. Non-JSON attachments are not imported.
+
+The manifest kind is chatarchive-pionxzh-snapshot; attribution is user_declared, exporterVersion is null (the format does not establish it), coverage is supplied_graphs_only. This records source selection, not authentication of upstream data. Official snapshots retain their existing kind, deterministic identity and verification behavior. Verify regenerates the correct kind from source bytes and compares the entire snapshot. Account identity/workspace, account-wide coverage, unobserved branches and missing attachment bytes cannot be inferred. Original content, tool records, raw metadata and timestamp tokens remain in source evidence; normalized text is a projection. List/search/inspect/export expose source provenance and supplied archive/project/pin fields (including null); project filenames are not authoritative membership IDs.
+
+For each named chatgpt-export[-project-NAME]-part-N-of-M.json group, the declared part sequence is checked. Missing, inconsistent or ambiguous parts and empty arrays yield partial status; malformed files and conflicting identities are retained but not queried as valid. Keep each acquisition run in its own directory: filenames alone do not identify runs. Even a complete declared sequence cannot establish that every intended conversation was exported. Exact duplicates are counted; differing raw record bytes with the same identity in one snapshot are conflicts, not automatic revisions.
+
+Repeat identical input at the same destination to verify unchanged evidence. For updated or additional inputs, choose a new snapshot destination, retaining the earlier snapshot. Revisions are separate immutable snapshots; no global revision catalog, automatic merging, cross-snapshot deduplication or account-wide incremental sync is provided. Existing CLI commands operate per snapshot. The exporter remains an independent external component; no live integration or automatic extraction is added.
 
 ## Legacy evidence migration (pre-release)
 

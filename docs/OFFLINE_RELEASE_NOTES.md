@@ -1,6 +1,6 @@
-# ChatArchive 0.2.0-preview.3 (local candidate)
+# ChatArchive 0.2.0-preview.4 (local candidate)
 
-**Technical preview — synthetic validation only.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
+**Technical preview — local supplied-data and synthetic validation.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
 
 ## Features
 
@@ -10,7 +10,12 @@
 - Plan, migrate and verify supported historical legacy archive evidence separately.
 - Portable Windows and Linux launchers, bundled locked MIT dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
 
-## Changes since preview.2
+## Changes since preview.3
+
+- Native import-pionxzh command accepts original JSON filenames, individual graph objects and arrays in a single file or flat directory. Separate user-declared acquisition provenance; immutable original bytes and explicit missing batch warnings.
+- Existing graph retrieval and verification operate on third-party snapshots; one real user-supplied conversation reconciled locally. Automated tests remain synthetic.
+
+## Earlier preview.3 changes
 
 - Read-only ordered-history search and exact revision inspection from verified migrated snapshots; graph and ordered coverage remain distinct.
 - Reuse strict JSON validation in a browser-safe core module without changing existing parser limits.
@@ -24,8 +29,8 @@
 
 ## Known limitations
 
-Only the documented conversation JSON formats are supported; real-world export variants have not yet been validated. Account-wide completeness is unknown; assets and account artifacts are not imported from official exports. Read operations fully verify the snapshot before querying and require adjacent temporary space. Large archives may be slow or exceed documented parser/resource limits. Export requires a filesystem supporting hard links. No overwrite, no multi-writer safety claim, no encryption and no production support guarantee.
+Only the documented conversation JSON formats are supported; broader real-world export variants and complete account coverage have not been validated. Account-wide completeness is unknown; assets and account artifacts are not imported from official exports. Read operations fully verify the snapshot before querying and require adjacent temporary space. Large archives may be slow or exceed documented parser/resource limits. Export requires a filesystem supporting hard links. No overwrite, no multi-writer safety claim, no encryption and no production support guarantee.
 
 Use a private installation directory and keep original exports separately. Treat archives, stdout and exported files as sensitive. Do not submit them to GitHub or CI. Consult README.md and OFFLINE_IMPORT.md in this package for commands and integrity limits, SECURITY.md for private vulnerability reporting, and LICENSE and THIRD_PARTY_NOTICES.txt for attribution.
 
-No live-provider retrieval is supported. Obtain your data through the official export process. This package excludes the inherited browser extension.
+No live-provider retrieval is supported. Import existing local third-party JSON or official export files; no provider requests are performed. This package excludes the inherited browser extension.
