@@ -1,0 +1,307 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { visit } from "jsonc-parser";
+import { graphFindings } from "../chatgpt/capture";
+import { parseConversationDetail } from "../chatgpt/envelopes";
+import { normalizeConversation } from "../chatgpt/normalize";
+import { isJsonObject, stableStringify } from "../core/json";
+import { prettyJson, toJsonValue } from "../core/serialization";
+import { copySources, LIMITS, type SourceFile } from "./source";
+
+export type ImportStatus = "valid" | "incomplete" | "invalid" | "unsupported" | "duplicate" | "conflict";
+interface RecordEvidence {
+  sourceFile: string;
+  ordinal: number;
+  conversationId: string | null;
+  recordSha256: string;
+  status: ImportStatus;
+  findings: string[];
+  projection?: { path: string; sha256: string };
+}
+interface FileEvidence extends SourceFile {
+  recordCount: number | null;
+  status: "parsed" | "unsupported_or_invalid";
+}
+export interface OfflineManifest {
+  schemaVersion: 1;
+  kind: "chatarchive-official-snapshot";
+  snapshotId: string;
+  accountCompleteness: "unknown";
+  assetCompleteness: "not_imported";
+  accountArtifacts: "not_imported";
+  scope: "supplied_conversation_files_only";
+  conversationStatus: "source_reconciled" | "partial";
+  sourceFiles: FileEvidence[];
+  sourceWarnings: string[];
+  records: RecordEvidence[];
+  counts: Record<ImportStatus, number>;
+}
+const digest = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
+
+type RecordRange = { start: number; end: number };
+export function strictJson(text: string, maxDepth = LIMITS.depth, ranges?: RecordRange[]): unknown {
+  const stack: Array<Set<string> | null> = [];
+  let tokens = 0;
+  let recordStart = 0;
+  const count = () => { if (++tokens > LIMITS.jsonTokens) throw new Error("JSON token limit exceeded"); };
+  const rootArray = () => stack.length === 1 && stack[0] === null;
+  const record = (start: number, end: number) => {
+    if (!ranges) return;
+    if (ranges.length >= LIMITS.records) throw new Error("Conversation record limit exceeded");
+    ranges.push({ start, end });
+  };
+  const push = (entry: Set<string> | null, offset: number) => {
+    count();
+    if (rootArray()) recordStart = offset;
+    stack.push(entry);
+    if (stack.length > maxDepth) throw new Error("JSON nesting limit exceeded");
+  };
+  const pop = (offset: number, length: number) => {
+    stack.pop();
+    if (rootArray()) record(recordStart, offset + length);
+  };
+  visit(text, {
+    onObjectBegin: offset => push(new Set(), offset),
+    onArrayBegin: offset => push(null, offset),
+    onObjectEnd: pop,
+    onArrayEnd: pop,
+    onObjectProperty: name => {
+      count();
+      const keys = stack.at(-1);
+      if (!keys || keys.has(name)) throw new Error("Duplicate or invalid JSON member");
+      keys.add(name);
+    },
+    onLiteralValue: (value, offset, length) => {
+      count();
+      if (typeof value === "number" && !Number.isFinite(value)) throw new Error("Non-finite JSON number");
+      if (rootArray()) record(offset, offset + length);
+    },
+    onError: () => { throw new Error("Malformed JSON"); },
+  }, { disallowComments: true, allowTrailingComma: false });
+  return JSON.parse(text);
+}
+
+export function recordPath(id: string): string {
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(id)) throw new Error("Unsupported conversation identity");
+  return "records/id-" + digest(id) + ".json";
+}
+
+function classifyGraph(findings: string[], current: string | null): ImportStatus {
+  if (findings.some(code => !/^(?:parent_missing:|child_missing:|current_node_missing$|root_missing$|mapping_empty$)/.test(code))) return "invalid";
+  return findings.length || current === null ? "incomplete" : "valid";
+}
+
+async function buildSnapshot(input: string, output: string): Promise<OfflineManifest> {
+  const selection = await copySources(input, path.join(output, "source"));
+  const snapshotId = digest(prettyJson(selection.files));
+  const records: RecordEvidence[] = [];
+  const sources: FileEvidence[] = [];
+  const firstById = new Map<string, RecordEvidence>();
+  const pathOwners = new Map<string, string>();
+  let projectionBytes = 0;
+  await mkdir(path.join(output, "records"), { mode: 0o700 });
+  for (const file of selection.files) {
+    let source: unknown;
+    let sourceText: string;
+    const ranges: RecordRange[] = [];
+    const bytes = await readFile(path.join(output, "source", file.name));
+    if (digest(bytes) !== file.sha256) throw new Error("Source copy changed before parsing");
+    try {
+      sourceText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      source = strictJson(sourceText, LIMITS.depth, ranges);
+    } catch {
+      sources.push({ ...file, recordCount: null, status: "unsupported_or_invalid" });
+      continue;
+    }
+    if (!Array.isArray(source)) {
+      sources.push({ ...file, recordCount: null, status: "unsupported_or_invalid" });
+      continue;
+    }
+    if (ranges.length !== source.length) throw new Error("Source record range mismatch");
+    if (records.length + source.length > LIMITS.records) throw new Error("Conversation record limit exceeded");
+    sources.push({ ...file, recordCount: source.length, status: "parsed" });
+    for (const [ordinal, item] of source.entries()) {
+      const range = ranges[ordinal]!;
+      const rawText = sourceText.slice(range.start, range.end);
+      const row: RecordEvidence = {
+        sourceFile: file.name, ordinal, conversationId: null, recordSha256: digest(rawText),
+        status: "unsupported", findings: [],
+      };
+      records.push(row);
+      if (Buffer.byteLength(rawText) > LIMITS.recordBytes) {
+        row.findings.push("record_size_limit");
+        continue;
+      }
+      if (!isJsonObject(item)) { row.findings.push("not_an_object"); continue; }
+      const id = item.id ?? item.conversation_id;
+      if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(id) ||
+          (item.id !== undefined && item.conversation_id !== undefined && item.id !== item.conversation_id)) {
+        row.status = "invalid"; row.findings.push("invalid_or_conflicting_identity"); continue;
+      }
+      row.conversationId = id;
+      const first = firstById.get(id);
+      if (first) {
+        if (first.recordSha256 !== row.recordSha256) {
+          first.status = "conflict";
+          first.findings.push("conflicting_source_record");
+          row.status = "conflict"; row.findings.push("conflicting_source_record");
+        } else {
+          row.status = first.status === "conflict" ? "conflict" : "duplicate";
+          row.findings.push("repeated_source_record");
+        }
+        continue;
+      }
+      firstById.set(id, row);
+      if (!isJsonObject(item.mapping)) { row.findings.push("unsupported_graph_shape"); continue; }
+      let detail;
+      try {
+        detail = parseConversationDetail({ ...item, title: item.title ?? null, current_node: item.current_node ?? null });
+      } catch {
+        row.status = "invalid"; row.findings.push("invalid_record_envelope"); continue;
+      }
+      const graph = graphFindings(detail);
+      row.status = classifyGraph(graph, detail.current_node);
+      row.findings.push(...graph.map(code => code.split(":")[0]!));
+      if (detail.current_node === null) row.findings.push("selected_path_unknown");
+      if (detail.create_time === null) row.findings.push("creation_time_unknown");
+      if (detail.update_time === null) row.findings.push("modification_time_unknown");
+      const projected = normalizeConversation(detail, {
+        logicalKey: snapshotId + "/" + id, conversationId: id, title: detail.title,
+        createTime: detail.create_time, updateTime: detail.update_time, memberships: [], listingHashes: [],
+      }, snapshotId);
+      // Reuse the legacy normalizer as a projection, not evidence of workspace identity.
+      const normalized = { ...projected, provider: "chatgpt-official-export", workspaceFingerprint: null,
+        sourceSnapshotId: snapshotId, sourceFile: file.name, sourceOrdinal: ordinal, sourceRecordSha256: row.recordSha256 };
+      const bytes = Buffer.from(stableStringify(toJsonValue(normalized)) + "\n");
+      projectionBytes += bytes.length;
+      if (bytes.length > LIMITS.recordBytes * 8 || projectionBytes > LIMITS.projectionBytes) throw new Error("Derived projection size limit exceeded");
+      const relative = recordPath(id);
+      if (pathOwners.has(relative)) throw new Error("Record path identity collision");
+      pathOwners.set(relative, id);
+      await writeFile(path.join(output, relative), bytes, { flag: "wx", mode: 0o600 });
+      row.projection = { path: relative, sha256: digest(bytes) };
+    }
+  }
+  for (const row of records) {
+    if (row.conversationId && firstById.get(row.conversationId)?.status === "conflict" && row.status !== "conflict") {
+      row.status = "conflict"; row.findings.push("conflicting_source_record");
+    }
+    row.findings = [...new Set(row.findings)].sort();
+  }
+  const counts: Record<ImportStatus, number> = { valid: 0, incomplete: 0, invalid: 0, unsupported: 0, duplicate: 0, conflict: 0 };
+  for (const row of records) counts[row.status]++;
+  const manifest: OfflineManifest = {
+    schemaVersion: 1, kind: "chatarchive-official-snapshot", snapshotId,
+    accountCompleteness: "unknown", assetCompleteness: "not_imported", accountArtifacts: "not_imported",
+    scope: "supplied_conversation_files_only",
+    conversationStatus: selection.warnings.length || sources.some(file => file.status !== "parsed") ||
+      counts.incomplete || counts.invalid || counts.unsupported || counts.conflict ? "partial" : "source_reconciled",
+    sourceFiles: sources, sourceWarnings: selection.warnings, records, counts,
+  };
+  const text = prettyJson(manifest);
+  if (Buffer.byteLength(text) > LIMITS.fileBytes) throw new Error("Manifest size limit exceeded");
+  await writeFile(path.join(output, "archive.json"), text, { flag: "wx", mode: 0o600 });
+  return manifest;
+}
+
+function within(root: string, child: string): boolean {
+  const relative = path.relative(root, child);
+  return relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative));
+}
+
+async function safePaths(input: string, output: string) {
+  const source = await realpath(input);
+  const inputInfo = await lstat(input);
+  if (inputInfo.isSymbolicLink()) throw new Error("Source symbolic links are unsupported");
+  const target = path.resolve(await realpath(path.dirname(path.resolve(output))), path.basename(path.resolve(output)));
+  const repo = await realpath(path.resolve(import.meta.dirname, "../.."));
+  if (within(repo, source) || within(repo, target)) throw new Error("Keep source and output outside the repository");
+  if (within(source, target) || within(target, source)) throw new Error("Source and destination overlap");
+  return { source, target };
+}
+
+async function treeHashes(root: string): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  let total = 0;
+  async function walk(directory: string, relative: string) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (result.size > LIMITS.records + LIMITS.files + 3) throw new Error("Archive path limit exceeded");
+      const name = relative + entry.name;
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        if (relative || !["source", "records"].includes(entry.name)) throw new Error("Unexpected archive directory");
+        result.set(name + "/", "directory");
+        await walk(full, name + "/");
+      } else if (entry.isFile() && !entry.isSymbolicLink()) {
+        const info = await lstat(full);
+        if (!info.isFile() || info.isSymbolicLink() || info.size > LIMITS.recordBytes * 8) throw new Error("Unsafe archive file");
+        const hash = createHash("sha256");
+        let bytes = 0;
+        for await (const chunk of createReadStream(full)) {
+          bytes += chunk.length; total += chunk.length;
+          if (bytes > info.size || total > LIMITS.sourceBytes + LIMITS.projectionBytes + LIMITS.fileBytes) throw new Error("Archive verification limit exceeded");
+          hash.update(chunk);
+        }
+        if (bytes !== info.size) throw new Error("Archive file changed during verification");
+        result.set(name, hash.digest("hex"));
+      } else throw new Error("Unsupported archive entry");
+    }
+  }
+  await walk(root, "");
+  return result;
+}
+
+async function compareSnapshot(candidate: string, existing: string) {
+  const left = await treeHashes(candidate);
+  const right = await treeHashes(existing);
+  if (left.size !== right.size || [...left].some(([name, hash]) => right.get(name) !== hash)) {
+    throw new Error("Existing snapshot differs or is damaged; preserved without changes. Choose a new destination.");
+  }
+}
+
+async function requireSnapshot(target: string) {
+  const dir = await lstat(target);
+  if (!dir.isDirectory() || dir.isSymbolicLink()) throw new Error("Existing destination is not a regular directory");
+  const marker = path.join(target, "archive.json");
+  const info = await lstat(marker);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > LIMITS.fileBytes) throw new Error("Invalid existing snapshot manifest");
+  const value = strictJson(new TextDecoder("utf-8", { fatal: true }).decode(await readFile(marker)));
+  if (!isJsonObject(value) || value.schemaVersion !== 1 || value.kind !== "chatarchive-official-snapshot")
+    throw new Error("Unsupported existing archive schema; preserved without changes");
+}
+
+export async function importOfficial(input: string, output: string): Promise<{ manifest: OfflineManifest; unchanged: boolean }> {
+  const { source, target } = await safePaths(input, output);
+  try {
+    await mkdir(target, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    await requireSnapshot(target);
+    const temp = await mkdtemp(path.join(path.dirname(target), ".chatarchive-verify-"));
+    try {
+      const manifest = await buildSnapshot(source, temp);
+      await compareSnapshot(temp, target);
+      return { manifest, unchanged: true };
+    } finally { await rm(temp, { recursive: true, force: true }); }
+  }
+  return { manifest: await buildSnapshot(source, target), unchanged: false };
+}
+
+export async function verifyOfficial(output: string): Promise<OfflineManifest> {
+  const target = path.resolve(output);
+  await requireSnapshot(target);
+  const realTarget = await realpath(target);
+  const repo = await realpath(path.resolve(import.meta.dirname, "../.."));
+  if (within(repo, realTarget)) throw new Error("Keep archive outside the repository");
+  const source = path.join(realTarget, "source");
+  const sourceInfo = await lstat(source);
+  if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) throw new Error("Invalid source directory");
+  const temp = await mkdtemp(path.join(path.dirname(realTarget), ".chatarchive-verify-"));
+  try {
+    const manifest = await buildSnapshot(source, temp);
+    await compareSnapshot(temp, realTarget);
+    return manifest;
+  } finally { await rm(temp, { recursive: true, force: true }); }
+}
