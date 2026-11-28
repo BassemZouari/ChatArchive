@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, opendir, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { visit } from "jsonc-parser";
 import { graphFindings } from "../chatgpt/capture";
@@ -130,10 +130,6 @@ async function buildSnapshot(input: string, output: string): Promise<OfflineMani
         status: "unsupported", findings: [],
       };
       records.push(row);
-      if (Buffer.byteLength(rawText) > LIMITS.recordBytes) {
-        row.findings.push("record_size_limit");
-        continue;
-      }
       if (!isJsonObject(item)) { row.findings.push("not_an_object"); continue; }
       const id = item.id ?? item.conversation_id;
       if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(id) ||
@@ -154,6 +150,10 @@ async function buildSnapshot(input: string, output: string): Promise<OfflineMani
         continue;
       }
       firstById.set(id, row);
+      if (Buffer.byteLength(rawText) > LIMITS.recordBytes) {
+        row.findings.push("record_size_limit");
+        continue;
+      }
       if (!isJsonObject(item.mapping)) { row.findings.push("unsupported_graph_shape"); continue; }
       let detail;
       try {
@@ -219,7 +219,7 @@ async function safePaths(input: string, output: string) {
   if (inputInfo.isSymbolicLink()) throw new Error("Source symbolic links are unsupported");
   const target = path.resolve(await realpath(path.dirname(path.resolve(output))), path.basename(path.resolve(output)));
   const repo = await realpath(path.resolve(import.meta.dirname, "../.."));
-  if (within(repo, source) || within(repo, target)) throw new Error("Keep source and output outside the repository");
+  if (within(repo, source) || within(source, repo) || within(repo, target) || within(target, repo)) throw new Error("Keep source and output outside the repository");
   if (within(source, target) || within(target, source)) throw new Error("Source and destination overlap");
   return { source, target };
 }
@@ -227,15 +227,17 @@ async function safePaths(input: string, output: string) {
 async function treeHashes(root: string): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   let total = 0;
-  async function walk(directory: string, relative: string) {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (result.size > LIMITS.records + LIMITS.files + 3) throw new Error("Archive path limit exceeded");
+  let entries = 0;
+  async function walk(directory: string, relative: string, depth = 0) {
+    if (depth > LIMITS.depth) throw new Error("Archive depth limit exceeded");
+    for await (const entry of await opendir(directory)) {
+      if (++entries > LIMITS.records + LIMITS.files + 3) throw new Error("Archive path limit exceeded");
       const name = relative + entry.name;
       const full = path.join(directory, entry.name);
       if (entry.isDirectory() && !entry.isSymbolicLink()) {
         if (relative || !["source", "records"].includes(entry.name)) throw new Error("Unexpected archive directory");
         result.set(name + "/", "directory");
-        await walk(full, name + "/");
+        await walk(full, name + "/", depth + 1);
       } else if (entry.isFile() && !entry.isSymbolicLink()) {
         const info = await lstat(full);
         if (!info.isFile() || info.isSymbolicLink() || info.size > LIMITS.recordBytes * 8) throw new Error("Unsafe archive file");
@@ -293,10 +295,10 @@ export async function importOfficial(input: string, output: string): Promise<{ m
 
 export async function verifyOfficial(output: string): Promise<OfflineManifest> {
   const target = path.resolve(output);
-  await requireSnapshot(target);
   const realTarget = await realpath(target);
   const repo = await realpath(path.resolve(import.meta.dirname, "../.."));
-  if (within(repo, realTarget)) throw new Error("Keep archive outside the repository");
+  if (within(repo, realTarget) || within(realTarget, repo)) throw new Error("Keep archive outside the repository");
+  await requireSnapshot(target);
   const source = path.join(realTarget, "source");
   const sourceInfo = await lstat(source);
   if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) throw new Error("Invalid source directory");

@@ -71,6 +71,12 @@ describe("official offline snapshots", () => {
     expect(result.manifest.conversationStatus).toBe("partial");
     expect(result.manifest.counts).toMatchObject({ conflict: 3, incomplete: 1, unsupported: 2, valid: 0 });
   }));
+  it("does not validate an identity with an oversized conflicting occurrence", async () => fixture(async root => {
+    const source = await directory(root, [conversationDetail({ title: "x".repeat(LIMITS.recordBytes) }), conversationDetail()]);
+    const result = await importOfficial(source, path.join(root, "snapshot"));
+    expect(result.manifest.counts).toMatchObject({ conflict: 2, valid: 0 });
+    expect(result.manifest.conversationStatus).toBe("partial");
+  }), 30000);
   it("accounts for identical duplicates and distinguishes long, reserved and case-variant IDs", async () => fixture(async root => {
     const a = conversationDetail({ id: "A".repeat(161) + "X" });
     const b = conversationDetail({ id: "A".repeat(161) + "Y" });
