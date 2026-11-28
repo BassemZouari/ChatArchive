@@ -1,0 +1,25 @@
+# ChatArchive 0.2.0-preview.2
+
+**Technical preview — synthetic validation only.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
+
+## Features
+
+- Import user-requested official conversation export ZIPs or extracted directories into separately verified local snapshots.
+- List, search, inspect and filter validated conversations, preserving message identities, branches and source timestamp tokens.
+- Export selected data as JSON, CSV or Markdown without replacing existing files.
+- Plan, migrate and verify supported historical legacy archive evidence separately.
+- Portable Windows and Linux launchers, bundled locked MIT dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
+
+## Changes since preview.1
+
+- Clarified complete-conversation versus matching-message export, UTC date boundaries, temporary disk space and private output handling.
+- Include this release note and the security policy in the portable package.
+- Stabilized the inherited synthetic browser-test checkpoint observer against transient filesystem entry disappearance. This does not change offline archive semantics or enable live acquisition.
+
+## Known limitations
+
+Only the documented conversation JSON formats are supported; real-world export variants have not yet been validated. Account-wide completeness is unknown; assets and account artifacts are not imported from official exports. Read operations fully verify the snapshot before querying and require adjacent temporary space. Large archives may be slow or exceed documented parser/resource limits. Export requires a filesystem supporting hard links. No overwrite, no multi-writer safety claim, no encryption and no production support guarantee.
+
+Use a private installation directory and keep original exports separately. Treat archives, stdout and exported files as sensitive. Do not submit them to GitHub or CI. Consult README.md and OFFLINE_IMPORT.md in this package for commands and integrity limits, SECURITY.md for private vulnerability reporting, and LICENSE and THIRD_PARTY_NOTICES.txt for attribution.
+
+No live-provider retrieval is supported. Obtain your data through the official export process. This package excludes the inherited browser extension.

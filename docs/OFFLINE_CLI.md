@@ -6,7 +6,7 @@ ChatArchive is an independent MIT-licensed continuation of ChatGPTExporter, orig
 
 Install Node.js 24 (24.19.0 tested), extract the ZIP to a private application directory, and run the following commands **outside** the archive or export directories. No npm installation or browser extension is required. Verify the ZIP with its accompanying SHA-256 checksum before extracting. On Linux use `sh /path/to/chatarchive.sh`; on Windows use `C:\path\to\chatarchive.cmd`. The portable invocation `node /path/to/dist/offline/cli.mjs` also works on both platforms.
 
-Examples below use `chatarchive.cmd` in PowerShell (prefix `./` in the application directory). On Linux substitute `sh ./chatarchive.sh`.
+Examples below use `chatarchive.cmd` in PowerShell (prefix `.\` in the application directory). On Linux substitute `sh ./chatarchive.sh`.
 
     .\chatarchive.cmd --help
     .\chatarchive.cmd --version
@@ -36,3 +36,9 @@ Rows follow deterministic manifest order and node-ID order, or root-to-current o
 Every read verifies the entire snapshot once, then loads one source file and projection at a time; verification may rebuild an adjacent temporary snapshot. This is deliberate correctness-first behavior, not an indexed interactive search engine. No authoritative archive file changes. Exports are staged in a new adjacent temporary directory and published with an exclusive hard link on a filesystem supporting it (e.g. NTFS/ext4); an interrupted process may leave a private staging directory, but never replaces existing evidence. Do not run a concurrent writer. No encryption or hostile-local-writer guarantee. Protect stdout and exports as private data.
 
 Stdout is JSON for machine-oriented commands; export writes the requested format to its file and prints a JSON summary. Stderr contains stage progress and safe errors. Exit 0 = supplied source reconciled; 2 = partial source (validated rows may still be returned); 1 = refused/failed, including missing inspected identity. Do not consume stdout as a complete result after exit 1. Ctrl+C stops the process; interrupted import/migration destinations are preserved, and interrupted export staging may require manual private cleanup. No account-wide completeness claim, no asset retrieval, no live acquisition. See the included MIT license and third-party notices.
+
+## Conversation-history analysis
+
+Start with search to identify candidate conversation IDs, then inspect or export each entire matching conversation using `--unit conversations --id ID --branch all`. Do not apply a message-text filter to an export intended to contain all surrounding messages: it can exclude contextual turns. For activity in a date interval, message-mode export filters message creation time; a list/search date filter uses conversation creation and can exclude older conversations with newer activity. Use explicitly zoned ISO boundaries for local calendar dates. For example, a Berlin November 2026 interval is `--from 2026-11-01T00:00:00+01:00 --to 2026-12-01T00:00:00+01:00`. JSON preserves graph relationships, original timestamp tokens and structured parts; CSV includes nested JSON cells for these fields. Reconstruct context by parent/node identity, not row order. Timestamps are observations, not elapsed work duration.
+
+Keep the installation and all archives in separate locations. Queries need writable temporary space adjacent to the archive and sufficient free disk space for a reconstructed snapshot. Do not redirect private command output into shared or public logs. See RELEASE_NOTES.md and SECURITY.md in the package.

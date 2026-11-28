@@ -6,6 +6,7 @@ import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
+import { archiveContains } from "./archive-checkpoint.mjs";
 
 await import("./build.mjs");
 const root = process.cwd();
@@ -454,23 +455,6 @@ function syntheticConversation(id) {
       },
     },
   };
-}
-
-async function archiveContains(fragment) {
-  const root = await navigator.storage.getDirectory();
-  async function walk(directory, base) {
-    for await (const [name, handle] of directory.entries()) {
-      const relative = base + "/" + name;
-      if (handle.kind === "directory") {
-        if (await walk(handle, relative)) return true;
-      } else if (relative.includes(fragment)) {
-        const file = await handle.getFile();
-        if (file.size > 0) return true;
-      }
-    }
-    return false;
-  }
-  return walk(root, "");
 }
 
 async function hashAuthoritativeArchiveTree() {

@@ -24,6 +24,8 @@ await add("dist/offline/cli.mjs");
 await add("LICENSE");
 await add("README.md","docs/OFFLINE_CLI.md");
 await add("OFFLINE_IMPORT.md","docs/OFFLINE_IMPORT.md");
+await add("RELEASE_NOTES.md","docs/OFFLINE_RELEASE_NOTES.md");
+await add("SECURITY.md");
 const dependencies = ["jsonc-parser","pend","yauzl"];
 const notices = [];
 for (const name of dependencies) {
