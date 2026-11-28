@@ -14,7 +14,9 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "build:offline": "node scripts/build-offline.mjs",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "package:offline": "node scripts/package-offline.mjs",
+    "test:offline-package": "node scripts/test-offline-package.mjs"
   },
   "engines": {
     "node": ">=24 <25"

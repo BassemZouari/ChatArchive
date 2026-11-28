@@ -1,0 +1,38 @@
+# ChatArchive offline technical preview
+
+ChatArchive is an independent MIT-licensed continuation of ChatGPTExporter, originally developed by Travis Hinton. This offline CLI reads user-requested official exports or validated legacy evidence snapshots. It never signs in or retrieves conversations over the network.
+
+## Run the portable package
+
+Install Node.js 24 (24.19.0 tested), extract the ZIP to a private application directory, and run the following commands **outside** the archive or export directories. No npm installation or browser extension is required. Verify the ZIP with its accompanying SHA-256 checksum before extracting. On Linux use `sh /path/to/chatarchive.sh`; on Windows use `C:\path\to\chatarchive.cmd`. The portable invocation `node /path/to/dist/offline/cli.mjs` also works on both platforms.
+
+Examples below use `chatarchive.cmd` in PowerShell (prefix `./` in the application directory). On Linux substitute `sh ./chatarchive.sh`.
+
+    .\chatarchive.cmd --help
+    .\chatarchive.cmd --version
+    .\chatarchive.cmd import "D:\Personal\export.zip" "D:\Personal\snapshot"
+    .\chatarchive.cmd verify "D:\Personal\snapshot"
+    .\chatarchive.cmd stats "D:\Personal\snapshot"
+    .\chatarchive.cmd list "D:\Personal\snapshot" --from 2026-10-01 --to 2026-12-01
+    .\chatarchive.cmd search "D:\Personal\snapshot" --query "project"
+    .\chatarchive.cmd inspect "D:\Personal\snapshot" CONVERSATION-ID --branch selected
+    .\chatarchive.cmd export "D:\Personal\snapshot" --format csv --unit messages --from 2026-10-01 --to 2026-12-01 --output "D:\Personal\messages.csv"
+
+Use a private location outside the application/source checkout. Input and output directories must not overlap. The output parent must exist. No automatic overwrite. Keep your original ZIP. See OFFLINE_IMPORT.md (source tree: docs/OFFLINE_IMPORT.md) for exact format and integrity limitations. The technical preview uses synthetic validation only, not verified compatibility with every current real export.
+
+## Commands and data contract
+
+- `import SOURCE DESTINATION` reads selected conversation JSON from an official ZIP or extracted directory. Repeat import checks the existing snapshot; never overwrite.
+- `verify ARCHIVE` verifies an official snapshot; `verify-legacy ARCHIVE` verifies a migrated legacy snapshot.
+- `plan-legacy SOURCE`, `migrate-legacy SOURCE DESTINATION PLAN-ID` preserve the original legacy evidence into a separate snapshot.
+- `stats ARCHIVE` reports scope, counts, warnings and unresolved identities without displaying their unvalidated content.
+- `list ARCHIVE` lists validated conversations. `search ARCHIVE --query TEXT` matches a case-insensitive literal substring in titles or projected message text. Both accept `--from`, `--to`, `--branch all|selected`. `inspect ARCHIVE ID` displays nodes, messages, branches and provenance. A selected-branch view retains the full node relationship graph and explicitly restricts message display.
+- `export ARCHIVE --output FILE` writes selected data to a new file; `--format json|csv|markdown` (default JSON), `--unit messages|conversations` (default messages), `--id ID`, `--message-id ID` (message mode only), `--query TEXT`, `--from DATE`, `--to DATE`, `--branch all|selected`. Message exports select individual messages by text (or all messages of matching titles), identity and message creation time. Conversation exports select entire matching conversations, including their displayed branch. Default branch is all, not selected.
+
+Dates are inclusive from and exclusive to, either UTC calendar dates (YYYY-MM-DD) or explicitly zoned ISO date-times. List/search/conversation export use conversation creation time. Message export uses message creation time. Unknown timestamps are excluded only when a date filter is supplied. No local-time inference. Original timestamp JSON token is copied verbatim from raw evidence (null property versus missing token distinguished); normalized Unix seconds use JavaScript numbers, UTC display truncates to milliseconds and can be null for out-of-range values. Conversation identities are scoped to the snapshot or legacy workspace; message ID and node ID identify graph membership. Provenance contains source path, exact source hash, record hash, and zero-based ordinal where applicable.
+
+Rows follow deterministic manifest order and node-ID order, or root-to-current order for selected messages. JSON preserves exported fields and structured parts; raw extensions and complete source evidence remain in the archive. CSV nested fields are JSON cells, quoted with doubled quotes; formula-like strings are prefixed with an apostrophe for spreadsheet safety. Use JSON for exact string values. Markdown is a readable, indented plain-text presentation, not a full-fidelity backup.
+
+Every read verifies the entire snapshot once, then loads one source file and projection at a time; verification may rebuild an adjacent temporary snapshot. This is deliberate correctness-first behavior, not an indexed interactive search engine. No authoritative archive file changes. Exports are staged in a new adjacent temporary directory and published with an exclusive hard link on a filesystem supporting it (e.g. NTFS/ext4); an interrupted process may leave a private staging directory, but never replaces existing evidence. Do not run a concurrent writer. No encryption or hostile-local-writer guarantee. Protect stdout and exports as private data.
+
+Stdout is JSON for machine-oriented commands; export writes the requested format to its file and prints a JSON summary. Stderr contains stage progress and safe errors. Exit 0 = supplied source reconciled; 2 = partial source (validated rows may still be returned); 1 = refused/failed, including missing inspected identity. Do not consume stdout as a complete result after exit 1. Ctrl+C stops the process; interrupted import/migration destinations are preserved, and interrupted export staging may require manual private cleanup. No account-wide completeness claim, no asset retrieval, no live acquisition. See the included MIT license and third-party notices.
