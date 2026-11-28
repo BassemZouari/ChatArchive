@@ -164,13 +164,18 @@ describe("read-only ChatArchive MCP over stdio",()=>{
       run(0,"index-init",index);run(0,"index-sync",index,catalog);
       const child=spawn(process.execPath,startArgs(index,catalog),{stdio:["pipe","pipe","pipe"]});
       const lines=createInterface({input:child.stdout});
-      const pending=new Map<number,(r:any)=>void>();let stderr="";
+      const pending=new Map<number,{resolve:(r:any)=>void}>();let stderr="";
       child.stderr.on("data",d=>{stderr+=String(d);});
-      lines.on("line",line=>{const response=JSON.parse(line);if(typeof response.id==="number")pending.get(response.id)?.(response);});
+      lines.on("line",line=>{
+        const response=JSON.parse(line);
+        if(!response||response.jsonrpc!=="2.0"||typeof response.id!=="number"||!Number.isSafeInteger(response.id))return;
+        const entry=pending.get(response.id);
+        if(entry&&typeof entry.resolve==="function")entry.resolve(response);
+      });
       let nextId=0;
       function request(method:string,params:Record<string,unknown>={}) {
         const id=++nextId;return new Promise<any>(resolve=>{
-          pending.set(id,r=>{pending.delete(id);resolve(r);});
+          pending.set(id,{resolve:r=>{pending.delete(id);resolve(r);}});
           child.stdin.write(JSON.stringify({jsonrpc:"2.0",id,method,params})+"\n");
         });
       }
