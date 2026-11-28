@@ -1,6 +1,6 @@
 # ChatArchive offline technical preview
 
-ChatArchive is an independent MIT-licensed continuation of ChatGPTExporter, originally developed by Travis Hinton. This offline CLI reads user-requested official exports or validated legacy evidence snapshots. It never signs in or retrieves conversations over the network.
+ChatArchive is an independent MIT-licensed continuation of ChatGPTExporter, originally developed by Travis Hinton. This offline CLI reads locally supplied pionxzh/chatgpt-exporter JSON, user-requested official exports or validated legacy evidence snapshots. It never signs in or retrieves conversations over the network.
 
 ## Run the portable package
 
@@ -18,12 +18,13 @@ Examples below use `chatarchive.cmd` in PowerShell (prefix `.\` in the applicati
     .\chatarchive.cmd inspect "D:\Personal\snapshot" CONVERSATION-ID --branch selected
     .\chatarchive.cmd export "D:\Personal\snapshot" --format csv --unit messages --from 2026-10-01 --to 2026-12-01 --output "D:\Personal\messages.csv"
 
-Use a private location outside the application/source checkout. Input and output directories must not overlap. The output parent must exist. No automatic overwrite. Keep your original ZIP. See OFFLINE_IMPORT.md (source tree: docs/OFFLINE_IMPORT.md) for exact format and integrity limitations. The technical preview uses synthetic validation only, not verified compatibility with every current real export.
+Use a private location outside the application/source checkout. Input and output directories must not overlap. The output parent must exist. No automatic overwrite. Keep your original ZIP. See OFFLINE_IMPORT.md (source tree: docs/OFFLINE_IMPORT.md) for exact format and integrity limitations. Automated tests use synthetic fixtures. One actual user-supplied third-party conversation has been reconciled locally; compatibility with broader real exports and account-wide coverage remain unverified.
 
 ## Commands and data contract
 
 - `import SOURCE DESTINATION` reads selected conversation JSON from an official ZIP or extracted directory. Repeat import checks the existing snapshot; never overwrite.
-- `verify ARCHIVE` verifies an official snapshot; `verify-legacy ARCHIVE` verifies a migrated legacy snapshot.
+- `import-pionxzh SOURCE DESTINATION` imports locally supplied native third-party JSON (a single file or dedicated flat JSON directory) with user-declared provenance. Repeat import verifies unchanged evidence.
+- `verify ARCHIVE` verifies an official or native third-party snapshot; `verify-legacy ARCHIVE` verifies a migrated legacy snapshot.
 - `plan-legacy SOURCE`, `migrate-legacy SOURCE DESTINATION PLAN-ID` preserve the original legacy evidence into a separate snapshot.
 - `stats ARCHIVE` reports scope, counts, warnings and unresolved identities without displaying their unvalidated content.
 - `list ARCHIVE` lists validated conversations. `search ARCHIVE --query TEXT` matches a case-insensitive literal substring in titles or projected message text. Both accept `--from`, `--to`, `--branch all|selected`. `inspect ARCHIVE ID` displays nodes, messages, branches and provenance. A selected-branch view retains the full node relationship graph and explicitly restricts message display.
@@ -54,3 +55,8 @@ A migrated legacy snapshot can contain separate ordered-history evidence from th
 Both commands emit JSON to stdout, read only a verified migrated snapshot, and independently reconstruct ordered evidence. Graph and ordered status are separate; exit 0 means no ordered evidence problem was found (status may be absent), 2 means some ordered evidence is unresolved, 1 means failed or requested revision not found. They never report account-wide or full-branch completeness. Existing graph CSV/Markdown export and date filtering do not apply to ordered observations; inspect-ordered provides structured JSON retrieval. The initial candidate is not an authorized live acquisition feature.
 
 Repository development only: npm run test:controlled -- --keep runs a local synthetic browser workflow and retains a new temporary fixture source and verified snapshot for inspection. See docs/ACQUISITION_COMPATIBILITY.md in the source tree. This does not use a signed-in session, provider endpoint, official account export, or real account data.
+
+
+## Native external JSON snapshots (preview.4 candidate)
+
+Use import-pionxzh JSON-FILE DESTINATION or import-pionxzh FLAT-JSON-DIRECTORY DESTINATION for existing local pionxzh JSON. Use verify, stats, list, search, inspect and export unchanged against the resulting archive. JSON and CSV views retain declared acquisition provenance and supplied archive/project metadata. Original source files are unchanged; JSON output is a derived query view, not a lossless raw dump. See OFFLINE_IMPORT.md for batch checks, revision handling, scope and limitations.

@@ -126,3 +126,63 @@ describe("offline CLI workflow",()=>{
     expect(csvCell("\tplain")).toBe('"\'\tplain"');
   });
 });
+
+
+describe("native pionxzh imports",()=>{
+  it("imports original single filename, preserves tokens and provenance, and retains separate revisions",async()=>{
+    const root=await mkdtemp(path.join(tmpdir(),"chatarchive-pion-fixture-"));
+    try{
+      const raw={...conversationDetail(),gizmo_id:"project-fixture",gizmo_type:"snorlax",is_archived:true};
+      const source=path.join(root,"ChatGPT-Fixture_Title.json"),archive=path.join(root,"snapshot"),later=path.join(root,"later");
+      const text="  "+JSON.stringify(raw).replace('"create_time":1700000001','"create_time":1700000001.123456789')+"\n";
+      await writeFile(source,text);
+      const result=JSON.parse(run(0,"import-pionxzh",source,archive));
+      expect(result).toMatchObject({kind:"chatarchive-pionxzh-snapshot",acquisition:{exporter:"pionxzh/chatgpt-exporter",exporterVersion:null,attribution:"user_declared"},counts:{valid:1}});
+      expect(await readFile(path.join(archive,"source","ChatGPT-Fixture_Title.json"),"utf8")).toBe(text);
+      const inspected=JSON.parse(run(0,"inspect",archive,"conversation-1")).rows[0];
+      expect(inspected.sourceMetadata).toEqual({gizmo_id:"project-fixture",gizmo_type:"snorlax",is_archived:true});
+      expect(inspected.provenance.sourceFile).toBe("ChatGPT-Fixture_Title.json");
+      expect(inspected.messages.find((m:{messageId:string})=>m.messageId==="message-user-1").messageCreated.originalJson).toBe("1700000001.123456789");
+      expect(JSON.parse(run(0,"search",archive,"--query","synthetic fixture")).count).toBe(1);
+      const exported=path.join(root,"result.json");
+      run(0,"export",archive,"--output",exported,"--unit","conversations");
+      expect(JSON.parse(await readFile(exported,"utf8")).rows[0].provenance.acquisition.exporter).toBe("pionxzh/chatgpt-exporter");
+      expect(JSON.parse(run(0,"import-pionxzh",source,archive)).unchanged).toBe(true);
+      const before=await tree(archive);
+      await writeFile(source,text.replace("Synthetic conversation","Updated fixture"));
+      run(1,"import-pionxzh",source,archive);
+      expect(await tree(archive)).toEqual(before);
+      const updated=JSON.parse(run(0,"import-pionxzh",source,later));
+      expect(updated.snapshotId).not.toBe(result.snapshotId);
+      expect(JSON.parse(run(0,"verify",archive)).counts.valid).toBe(1);
+      expect(JSON.parse(run(0,"verify",later)).counts.valid).toBe(1);
+      const manifest=path.join(later,"archive.json");
+      await writeFile(manifest,(await readFile(manifest,"utf8")).replace("user_declared","invented"));
+      run(1,"verify",later);
+    }finally{await rm(root,{recursive:true,force:true});}
+  },60000);
+  it("reconciles batch arrays and reports missing, ambiguous, malformed and conflicting evidence",async()=>{
+    const root=await mkdtemp(path.join(tmpdir(),"chatarchive-pion-batch-"));
+    try{
+      const input=path.join(root,"input");
+      const {mkdir}=await import("node:fs/promises");
+      await mkdir(input);
+      const a=conversationDetail(),b=conversationDetail({id:"another"});
+      await writeFile(path.join(input,"chatgpt-export-part-01-of-02.json"),JSON.stringify([a,a]));
+      const missing=path.join(root,"missing");
+      expect(JSON.parse(run(2,"import-pionxzh",input,missing))).toMatchObject({counts:{valid:1,duplicate:1},sourceWarnings:["missing_export_batch_parts"]});
+      run(2,"verify",missing);
+      await writeFile(path.join(input,"chatgpt-export-part-02-of-02.json"),JSON.stringify([b]));
+      const good=path.join(root,"good");
+      expect(JSON.parse(run(0,"import-pionxzh",input,good))).toMatchObject({counts:{valid:2,duplicate:1},sourceWarnings:[]});
+      run(0,"verify",good);
+      await writeFile(path.join(input,"chatgpt-export.json"),JSON.stringify([{...a,title:"Changed"}]));
+      await writeFile(path.join(input,"broken.json"),'{"id":"a","id":"b"}');
+      await writeFile(path.join(input,"empty.json"),"[]");
+      const conflict=path.join(root,"conflict");
+      expect(JSON.parse(run(2,"import-pionxzh",input,conflict))).toMatchObject({counts:{valid:1,conflict:3},sourceWarnings:["ambiguous_export_batch","empty_export_file"]});
+      expect(JSON.parse(run(2,"list",conflict)).count).toBe(1);
+      run(2,"verify",conflict);
+    }finally{await rm(root,{recursive:true,force:true});}
+  },60000);
+});

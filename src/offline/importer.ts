@@ -9,7 +9,7 @@ import { parseConversationDetail } from "../chatgpt/envelopes";
 import { normalizeConversation } from "../chatgpt/normalize";
 import { isJsonObject, stableStringify } from "../core/json";
 import { prettyJson, toJsonValue } from "../core/serialization";
-import { copySources, LIMITS, type SourceFile } from "./source";
+import { copySources, LIMITS, type SourceFile, type SourceKind } from "./source";
 
 export type ImportStatus = "valid" | "incomplete" | "invalid" | "unsupported" | "duplicate" | "conflict";
 interface RecordEvidence {
@@ -27,7 +27,8 @@ interface FileEvidence extends SourceFile {
 }
 export interface OfflineManifest {
   schemaVersion: 1;
-  kind: "chatarchive-official-snapshot";
+  kind: "chatarchive-official-snapshot" | "chatarchive-pionxzh-snapshot";
+  acquisition?: { exporter: "pionxzh/chatgpt-exporter"; exporterVersion: null; attribution: "user_declared"; coverage: "supplied_graphs_only" };
   snapshotId: string;
   accountCompleteness: "unknown";
   assetCompleteness: "not_imported";
@@ -51,9 +52,19 @@ function classifyGraph(findings: string[], current: string | null): ImportStatus
   return findings.length || current === null ? "incomplete" : "valid";
 }
 
-async function buildSnapshot(input: string, output: string): Promise<OfflineManifest> {
-  const selection = await copySources(input, path.join(output, "source"));
-  const snapshotId = digest(prettyJson(selection.files));
+export function parseConversationFile(text:string, kind:SourceKind, ranges:RecordRange[]): unknown {
+  const value=strictJson(text,LIMITS.depth,ranges);
+  if(kind==="pionxzh" && isJsonObject(value)) {
+    const start=text.search(/\S/);
+    ranges.push({start,end:text.trimEnd().length});
+    return [value];
+  }
+  return value;
+}
+const pionAcquisition = {exporter:"pionxzh/chatgpt-exporter",exporterVersion:null,attribution:"user_declared",coverage:"supplied_graphs_only"} as const;
+async function buildSnapshot(input: string, output: string, kind:SourceKind): Promise<OfflineManifest> {
+  const selection = await copySources(input, path.join(output, "source"), LIMITS, kind);
+  const snapshotId = digest(prettyJson(kind==="official"?selection.files:{kind,files:selection.files}));
   const records: RecordEvidence[] = [];
   const sources: FileEvidence[] = [];
   const firstById = new Map<string, RecordEvidence>();
@@ -68,7 +79,7 @@ async function buildSnapshot(input: string, output: string): Promise<OfflineMani
     if (digest(bytes) !== file.sha256) throw new Error("Source copy changed before parsing");
     try {
       sourceText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      source = strictJson(sourceText, LIMITS.depth, ranges);
+      source = parseConversationFile(sourceText, kind, ranges);
     } catch {
       sources.push({ ...file, recordCount: null, status: "unsupported_or_invalid" });
       continue;
@@ -130,7 +141,7 @@ async function buildSnapshot(input: string, output: string): Promise<OfflineMani
         createTime: detail.create_time, updateTime: detail.update_time, memberships: [], listingHashes: [],
       }, snapshotId, (left, right) => left < right ? -1 : left > right ? 1 : 0);
       // Reuse the legacy normalizer as a projection, not evidence of workspace identity.
-      const normalized = { ...projected, provider: "chatgpt-official-export", workspaceFingerprint: null,
+      const normalized = { ...projected, provider: kind==="official"?"chatgpt-official-export":"chatgpt-pionxzh-export", workspaceFingerprint: null,
         sourceSnapshotId: snapshotId, sourceFile: file.name, sourceOrdinal: ordinal, sourceRecordSha256: row.recordSha256 };
       const bytes = Buffer.from(stableStringify(toJsonValue(normalized)) + "\n");
       projectionBytes += bytes.length;
@@ -150,13 +161,15 @@ async function buildSnapshot(input: string, output: string): Promise<OfflineMani
   }
   const counts: Record<ImportStatus, number> = { valid: 0, incomplete: 0, invalid: 0, unsupported: 0, duplicate: 0, conflict: 0 };
   for (const row of records) counts[row.status]++;
+  const sourceWarnings = [...new Set([...selection.warnings, ...(kind==="pionxzh" && sources.some(file=>file.recordCount===0)?["empty_export_file"]:[])])].sort();
   const manifest: OfflineManifest = {
-    schemaVersion: 1, kind: "chatarchive-official-snapshot", snapshotId,
+    schemaVersion: 1, kind: kind==="official"?"chatarchive-official-snapshot":"chatarchive-pionxzh-snapshot", snapshotId,
+    ...(kind==="pionxzh"?{acquisition:pionAcquisition}:{}),
     accountCompleteness: "unknown", assetCompleteness: "not_imported", accountArtifacts: "not_imported",
     scope: "supplied_conversation_files_only",
-    conversationStatus: selection.warnings.length || sources.some(file => file.status !== "parsed") ||
+    conversationStatus: sourceWarnings.length || sources.some(file => file.status !== "parsed" || kind==="pionxzh" && file.recordCount===0) ||
       counts.incomplete || counts.invalid || counts.unsupported || counts.conflict ? "partial" : "source_reconciled",
-    sourceFiles: sources, sourceWarnings: selection.warnings, records, counts,
+    sourceFiles: sources, sourceWarnings, records, counts,
   };
   const text = prettyJson(manifest);
   if (Buffer.byteLength(text) > LIMITS.fileBytes) throw new Error("Manifest size limit exceeded");
@@ -230,39 +243,43 @@ async function requireSnapshot(target: string) {
   const info = await lstat(marker);
   if (!info.isFile() || info.isSymbolicLink() || info.size > LIMITS.fileBytes) throw new Error("Invalid existing snapshot manifest");
   const value = strictJson(new TextDecoder("utf-8", { fatal: true }).decode(await readFile(marker)));
-  if (!isJsonObject(value) || value.schemaVersion !== 1 || value.kind !== "chatarchive-official-snapshot")
+  if (!isJsonObject(value) || value.schemaVersion !== 1 || (value.kind !== "chatarchive-official-snapshot" && value.kind !== "chatarchive-pionxzh-snapshot"))
     throw new Error("Unsupported existing archive schema; preserved without changes");
+  return value.kind==="chatarchive-pionxzh-snapshot"?"pionxzh":"official";
 }
 
-export async function importOfficial(input: string, output: string): Promise<{ manifest: OfflineManifest; unchanged: boolean }> {
+async function importSnapshot(input: string, output: string, kind:SourceKind): Promise<{ manifest: OfflineManifest; unchanged: boolean }> {
   const { source, target } = await safePaths(input, output);
   try {
     await mkdir(target, { mode: 0o700 });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    await requireSnapshot(target);
+    if (await requireSnapshot(target)!==kind) throw new Error("Existing archive acquisition kind differs");
     const temp = await mkdtemp(path.join(path.dirname(target), ".chatarchive-verify-"));
     try {
-      const manifest = await buildSnapshot(source, temp);
+      const manifest = await buildSnapshot(source, temp, kind);
       await compareSnapshot(temp, target);
       return { manifest, unchanged: true };
     } finally { await rm(temp, { recursive: true, force: true }); }
   }
-  return { manifest: await buildSnapshot(source, target), unchanged: false };
+  return { manifest: await buildSnapshot(source, target, kind), unchanged: false };
 }
+
+export const importOfficial = (input:string, output:string) => importSnapshot(input,output,"official");
+export const importPionxzh = (input:string, output:string) => importSnapshot(input,output,"pionxzh");
 
 export async function verifyOfficial(output: string): Promise<OfflineManifest> {
   const target = path.resolve(output);
   const realTarget = await realpath(target);
   const repo = await realpath(path.resolve(import.meta.dirname, "../.."));
   if (within(repo, realTarget) || within(realTarget, repo)) throw new Error("Keep archive outside the repository");
-  await requireSnapshot(target);
+  const kind=await requireSnapshot(target);
   const source = path.join(realTarget, "source");
   const sourceInfo = await lstat(source);
   if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) throw new Error("Invalid source directory");
   const temp = await mkdtemp(path.join(path.dirname(realTarget), ".chatarchive-verify-"));
   try {
-    const manifest = await buildSnapshot(source, temp);
+    const manifest = await buildSnapshot(source, temp, kind);
     await compareSnapshot(temp, realTarget);
     return manifest;
   } finally { await rm(temp, { recursive: true, force: true }); }

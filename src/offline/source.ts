@@ -14,6 +14,7 @@ export const LIMITS = {
   recordBytes: 16 * 1024 * 1024, projectionBytes: 2 * 1024 * 1024 * 1024,
 };
 export interface SourceFile { name: string; bytes: number; sha256: string }
+export type SourceKind = "official" | "pionxzh";
 export interface SourceSelection { files: SourceFile[]; warnings: string[] }
 const numbered = /^conversations[-_](\d{1,6})\.json$/;
 const selected = (name: string) => name === "conversations.json" || numbered.test(name);
@@ -25,19 +26,30 @@ function validateName(name: string): void {
     throw new Error("Unsafe input entry name");
   }
 }
-export async function copySources(input: string, target: string, limits = LIMITS): Promise<SourceSelection> {
+export async function copySources(input: string, target: string, limits = LIMITS, kind: SourceKind = "official"): Promise<SourceSelection> {
   await mkdir(target, { mode: 0o700 });
   const files: SourceFile[] = [];
   const warnings = new Set<string>();
   let aggregate = 0;
   const names = new Set<string>();
+  const select = (name: string) => kind === "official" ? selected(name) :
+    !name.includes("/") && /\.json$/i.test(name);
+  function validateExporterName(name:string) {
+    if (/[<>:"|?*]/.test(name) || /[ .]$/.test(name) ||
+        /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))
+      throw new Error("Unsafe exporter filename");
+  }
   function register(name: string) {
     validateName(name);
     const key = name.replace(/\/$/, "").normalize("NFC").toLowerCase();
     if (names.has(key)) throw new Error("Duplicate or ambiguous input entry name");
     names.add(key);
     if (names.size > limits.entries) throw new Error("Input entry limit exceeded");
-    if (candidate(name.split("/").at(-1) ?? "") && !selected(name)) throw new Error("Unsupported conversation filename");
+    if (kind === "official" && candidate(name.split("/").at(-1) ?? "") && !selected(name)) throw new Error("Unsupported conversation filename");
+    if (kind === "pionxzh" && /\.json$/i.test(name)) {
+      if (!select(name)) throw new Error("Use a flat exporter JSON directory");
+      validateExporterName(name);
+    }
   }
   async function copy(name: string, stream: Readable, declared: number, expectedCrc?: number) {
     if (files.length >= limits.files || !Number.isSafeInteger(declared) || declared < 0 ||
@@ -77,7 +89,7 @@ export async function copySources(input: string, target: string, limits = LIMITS
         const file = path.join(directory, entry.name);
         if (entry.isDirectory()) {
           await walk(file, name + "/", depth + 1);
-        } else if (selected(name)) {
+        } else if (select(name)) {
           const stat = await lstat(file);
           if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("Conversation input must be a regular file");
           await copy(name, createReadStream(file), stat.size);
@@ -85,7 +97,11 @@ export async function copySources(input: string, target: string, limits = LIMITS
       }
     }
     await walk(input, "", 0);
-  } else if (info.isFile() && path.extname(input).toLowerCase() === ".zip") {
+  } else if (kind === "pionxzh" && info.isFile() && select(path.basename(input))) {
+    const name=path.basename(input);
+    register(name);
+    await copy(name, createReadStream(input), info.size);
+  } else if (kind === "official" && info.isFile() && path.extname(input).toLowerCase() === ".zip") {
     const zip = await openPromise(input, { lazyEntries: true, autoClose: false, strictFileNames: true, validateEntrySizes: true });
     try {
       if (zip.entryCount > limits.entries) throw new Error("ZIP entry count limit exceeded");
@@ -100,9 +116,34 @@ export async function copySources(input: string, target: string, limits = LIMITS
         await copy(entry.fileName, await zip.openReadStreamPromise(entry), entry.uncompressedSize, entry.crc32);
       }
     } finally { zip.close(); }
-  } else throw new Error("Input must be a ZIP or extracted export directory");
+  } else throw new Error(kind==="official"?"Input must be a ZIP or extracted export directory":"Input must be a JSON file or flat JSON directory");
   files.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   if (!files.length) throw new Error("No supported conversation JSON files");
+  if (kind === "pionxzh") {
+    // Parts are checked relative to the exporter's declared total only.
+    // Filename labels are not proof of project identity or full account coverage.
+    const batches=new Map<string,{total:number;parts:Set<number>}>();
+    for (const file of files) {
+      const match=/^(chatgpt-export(?:-project-.+)?)-part-(\d+)-of-(\d+)\.json$/i.exec(file.name);
+      if (!match) {
+        if (/^chatgpt-export.*-part-/i.test(file.name)) warnings.add("unrecognized_export_batch_name");
+        continue;
+      }
+      const part=Number(match[2]), total=Number(match[3]);
+      if (!Number.isSafeInteger(part)||!Number.isSafeInteger(total)||part<1||total<2||part>total||total>limits.files) {
+        warnings.add("invalid_export_batch_number"); continue;
+      }
+      const key=match[1]!.normalize("NFC").toLowerCase();
+      const batch=batches.get(key)??{total,parts:new Set<number>()};
+      if(batch.total!==total||batch.parts.has(part)) warnings.add("ambiguous_export_batch");
+      batch.parts.add(part); batches.set(key,batch);
+    }
+    for(const [key,batch] of batches) {
+      if(batch.parts.size!==batch.total) warnings.add("missing_export_batch_parts");
+      if(files.some(f=>f.name.normalize("NFC").toLowerCase()===key+".json")) warnings.add("ambiguous_export_batch");
+    }
+    return {files,warnings:[...warnings].sort()};
+  }
   const numbers = files.flatMap(file => {
     const match = numbered.exec(file.name);
     return match ? [Number(match[1])] : [];

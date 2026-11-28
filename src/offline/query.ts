@@ -1,17 +1,17 @@
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { findNodeAtLocation, parseTree, type Node } from "jsonc-parser";
-import { verifyOfficial, strictJson, recordPath } from "./importer";
+import { verifyOfficial, strictJson, recordPath, parseConversationFile } from "./importer";
 import { verifyLegacy } from "./legacy-migration";
 import { externalDirectory, digest } from "./legacy-evidence";
 import { LIMITS } from "./source";
 import type { NormalizedConversation, NormalizedMessage } from "../core/types";
 
-export type Provenance = { archiveId: string; sourceFile: string; sourceOrdinal: number | null; sourceSha256: string; recordSha256: string };
+export type Provenance = { archiveId: string; sourceFile: string; sourceOrdinal: number | null; sourceSha256: string; recordSha256: string; acquisition?: import("./importer").OfflineManifest["acquisition"] };
 type Projection = { path: string; sha256: string };
 type Entry = { id: string; projection: Projection; provenance: Provenance; legacyBase?: string };
 export type ArchiveRecord = { conversation: NormalizedConversation; provenance: Provenance; originalToken: (field: string, nodeId?: string) => string | null };
-type Summary = { kind: string; archiveId: string; conversationStatus: "source_reconciled" | "partial"; accountCompleteness: "unknown"; counts: Record<string, number>; warnings: unknown[]; assetCompleteness: string; auxiliaryStatus: string; unresolved: unknown[] };
+type Summary = { acquisition?: import("./importer").OfflineManifest["acquisition"]; kind: string; archiveId: string; conversationStatus: "source_reconciled" | "partial"; accountCompleteness: "unknown"; counts: Record<string, number>; warnings: unknown[]; assetCompleteness: string; auxiliaryStatus: string; unresolved: unknown[] };
 
 async function checkedText(root: string, relative: string, hash: string, max = LIMITS.fileBytes): Promise<string> {
   const filename = path.join(root, relative);
@@ -40,9 +40,10 @@ export async function openArchive(input: string): Promise<{root: string; summary
       id: row.conversationId, projection: row.projection, provenance: {
         archiveId: manifest.snapshotId, sourceFile: row.sourceFile, sourceOrdinal: row.ordinal,
         sourceSha256: sourceHashes.get(row.sourceFile)!, recordSha256: row.recordSha256,
+        ...(manifest.acquisition?{acquisition:manifest.acquisition}:{}),
       },
     }] : []);
-    summary = { kind: manifest.kind, archiveId: manifest.snapshotId, conversationStatus: manifest.conversationStatus,
+    summary = { kind: manifest.kind, ...(manifest.acquisition ? { acquisition: manifest.acquisition } : {}), archiveId: manifest.snapshotId, conversationStatus: manifest.conversationStatus,
       accountCompleteness: "unknown", counts: manifest.counts,
       warnings: [...manifest.sourceWarnings, ...manifest.sourceFiles.filter(f => f.status !== "parsed").map(f => ({ sourceFile: f.name, status: f.status }))],
       assetCompleteness: manifest.assetCompleteness, auxiliaryStatus: manifest.accountArtifacts,
@@ -85,7 +86,7 @@ export async function openArchive(input: string): Promise<{root: string; summary
         if (cachedName !== provenance.sourceFile) {
           cachedText = await checkedText(root, "source/" + provenance.sourceFile, provenance.sourceSha256);
           ranges = [];
-          strictJson(cachedText, LIMITS.depth, ranges);
+          parseConversationFile(cachedText, summary.kind==="chatarchive-pionxzh-snapshot"?"pionxzh":"official", ranges);
           cachedName = provenance.sourceFile;
         }
         const range = ranges[provenance.sourceOrdinal!];
@@ -115,10 +116,13 @@ export function timestamp(seconds: number | null, originalJson: string | null) {
 
 export function conversationView(record: ArchiveRecord) {
   const c = record.conversation;
+  const metadata=c.extensions.chatgpt as Record<string,unknown>;
+  const sourceMetadata=record.provenance.acquisition ? Object.fromEntries(["gizmo_id","gizmo_type","is_archived","is_starred","pinned_time"].filter(key=>Object.hasOwn(metadata,key)).map(key=>[key,metadata[key]])) : undefined;
   return { conversationId: c.conversationId, logicalKey: c.logicalKey, title: c.title, validationStatus: "validated",
     created: timestamp(c.createTime, record.originalToken("create_time")),
     updated: timestamp(c.updateTime, record.originalToken("update_time")),
-    currentNodeId: c.currentNodeId, messageCount: c.messages.length, provenance: record.provenance };
+    currentNodeId: c.currentNodeId, messageCount: c.messages.length, provenance: record.provenance,
+    ...(record.provenance.acquisition?{sourceMetadata}:{}) };
 }
 
 export function messageView(record: ArchiveRecord, m: NormalizedMessage) {

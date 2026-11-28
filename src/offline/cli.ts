@@ -2,7 +2,7 @@ import { queryOrdered } from "./ordered-query";
 import { HELP, QUERY_COMMANDS, runQuery, safeUsageMessage } from "./commands";
 import { OFFLINE_VERSION } from "./version";
 import { inspectLegacy, migrateLegacy, verifyLegacy } from "./legacy-migration";
-import { importOfficial, verifyOfficial } from "./importer";
+import { importOfficial, importPionxzh, verifyOfficial } from "./importer";
 
 const [command, input, output, ...extra] = process.argv.slice(2);
 try {
@@ -31,15 +31,16 @@ try {
       unresolved: plan.records.filter(row => row.status === "unresolved").length, findings: plan.findings }, null, 2));
     if (plan.conversationStatus === "partial") process.exitCode = 2;
   } else {
-    if (extra.length || !input || !((command === "import" && output) || (command === "verify" && !output))) {
-      throw new Error("Usage: import <source.zip|directory> <new-output-directory> | verify <snapshot-directory>");
+    if (extra.length || !input || !(((command === "import" || command === "import-pionxzh") && output) || (command === "verify" && !output))) {
+      throw new Error("Usage: import SOURCE DESTINATION | import-pionxzh JSON-FILE|DIRECTORY DESTINATION | verify ARCHIVE");
     }
-    console.error(command === "import" ? "Importing source evidence..." : "Verifying archive evidence...");
-    const result = command === "import" ? await importOfficial(input, output!) :
+    console.error(command !== "verify" ? "Importing source evidence..." : "Verifying archive evidence...");
+    const result = command !== "verify" ? await (command==="import-pionxzh"?importPionxzh:importOfficial)(input,output!) :
       { manifest: await verifyOfficial(input), unchanged: true };
     const { conversationStatus, counts, accountCompleteness, assetCompleteness, sourceFiles } = result.manifest;
     console.log(JSON.stringify({ unchanged: result.unchanged, conversationStatus, counts, accountCompleteness,
-      assetCompleteness, sourceFileCount: sourceFiles.length }, null, 2));
+      assetCompleteness, sourceFileCount: sourceFiles.length,
+      ...(result.manifest.acquisition?{kind:result.manifest.kind,snapshotId:result.manifest.snapshotId,acquisition:result.manifest.acquisition,sourceWarnings:result.manifest.sourceWarnings}:{}) }, null, 2));
     if (conversationStatus === "partial") process.exitCode = 2;
   }
 } catch (error) {
