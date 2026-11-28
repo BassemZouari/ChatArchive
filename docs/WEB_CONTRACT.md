@@ -1,4 +1,6 @@
-# ChatGPT web contract
+# ChatGPT web contract (legacy implementation)
+
+This describes inherited code, not a supported live workflow or authorization to automate extraction. Use synthetic fixtures only for development. See [ADR 0001](adr/0001-supported-acquisition.md) for supported acquisition direction.
 
 ChatGPTExporter intentionally uses a small read-only subset of ChatGPT's private web API. These endpoints are not a public compatibility promise from OpenAI, so every operation is typed, bounded, synthetic-tested, and allowed to fail visibly when the web application changes.
 
@@ -29,4 +31,4 @@ The page bridge calls the normal session endpoint with page cookies, caches the 
 
 ## Endpoint evolution policy
 
-When a live request drifts, preserve the private failed evidence, add the smallest sanitized synthetic fixture reproducing the shape, update the exact parser/descriptor, run every gate, and resume. Never broaden the bridge to arbitrary fetch as a workaround, and never edit completion markers or provider payloads by hand.
+When an inherited contract differs from a synthetic fixture, document the limitation and test local handling without probing real accounts. Do not broaden the bridge, work around restrictions, or modify completion markers by hand. Prefer supported official export.
