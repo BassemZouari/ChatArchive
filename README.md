@@ -2,52 +2,33 @@
 
 > Independent continuation of [ChatGPTExporter](https://github.com/siraht/ChatGPTExporter), originally developed by Travis Hinton. The original Git history, authorship and MIT license are preserved. This repository is maintained independently; it is not an official OpenAI product. Compatibility with the current ChatGPT web interface is not yet fully verified.
 
-ChatGPTExporter is a local, resumable browser extension for archiving the ChatGPT web history available to your signed-in account. It inventories main, archived, project, shared, and explicitly selected workspace scopes before downloading conversation graphs, account artifacts, and referenced files.
+ChatArchive is an independently maintained, pre-release local conversation archiving project. Its inherited Manifest V3 extension is retained for archive compatibility and synthetic development tests. No live export, completeness, or security guarantee is made.
 
-Authentication stays inside the normal `chatgpt.com` page. The extension never asks for a token or cookie, has no backend or telemetry, and writes only to a directory you choose.
+## Supported acquisition direction
 
-This is an independent community project and is not affiliated with or endorsed by OpenAI. ChatGPT's private web endpoints can change; retain raw evidence and review the compatibility notes before relying on a new release.
+Request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. A local offline importer is planned, not implemented. The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
 
-## What it preserves
+## Development setup
 
-- Every conversation found by normally terminating main, archived, project, and shared inventory chains.
-- Separate histories for every explicitly selected accessible workspace.
-- The complete provider graph, including branches and inactive nodes, plus deterministic selected-first Markdown.
-- Citations, browsing/tool/code records, Canvas content, completed deep research, unknown future content blocks, and raw provider extensions.
-- Uploaded files, generated images, audio, video, inline binaries, research files, and project-level files when ChatGPT permits retrieval.
-- Memories, custom instructions, settings, beta-feature settings, and sanitized workspace/session metadata as auxiliary account artifacts.
-- Previous local conversations that disappear from a later remote inventory, marked absent rather than deleted.
-
-## Install from source
-
-Requirements are Node.js 20+ and a Chromium browser that supports Manifest V3 and the File System Access API.
+Use Node.js 24 LTS (the verified patch is in .node-version), npm 11.17.0, Git, OpenSSL and a Chromium browser. Use synthetic fixtures only; do not load a real signed-in profile in automated tests.
 
 ```sh
 git clone https://github.com/bassemzouari/ChatArchive.git
 cd ChatArchive
-npm ci
+npm ci --ignore-scripts
+git config core.hooksPath .githooks
 npm run check
+node --test scripts/privacy-check.test.mjs
+npx --no-install playwright install chromium
 npm run test:e2e
-npm run build
+npm run package
 ```
 
-Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select `dist/extension`. Click the extension icon to open its dashboard.
-
-## Export your history
-
-1. Open a normal signed-in `https://chatgpt.com/` tab.
-2. In the extension dashboard, find the tab and explicitly select the workspaces to archive.
-3. Run preflight, then choose a parent directory. Each workspace receives an isolated `ChatGPTExport-<fingerprint>` directory.
-4. Select inventory scopes, build the inventory, review its aggregate counts and termination evidence, and confirm it.
-5. Start or resume capture. You can pause before the next request, resume, cancel safely, or rerun to retry incomplete records.
-6. Require the final state you need: `complete` means conversations and requested assets passed the independent audit; `conversations complete / assets partial` identifies explicit file exceptions; `incomplete` means the archive is not accepted.
-7. Read `reports/validation.md` inside each workspace archive. Use **Revalidate only** to prove local files without contacting ChatGPT.
-
-Do not run multiple exporters against the same account simultaneously. The default 250 ms delay, concurrency 1, and batch size 10 are deliberately conservative.
+For Windows, make OpenSSL available on PATH (Git for Windows provides it) and optionally set CHATGPT_EXPORTER_CHROME to a compatible Edge executable. The packaged browser test uses a disposable profile and a local synthetic HTTPS server. Do not install a release for real account capture on the basis of these tests.
 
 ## Archive and import contract
 
-Raw listing/detail/batch revisions are append-preserving under `source/`. Normalized JSON, Markdown, indexes, and reports are derived and rebuildable. Completion markers are written last and contain hashes of every required conversation artifact.
+Raw listing/detail/batch revisions are append-preserving under `source/`. Normalized JSON, Markdown, indexes, and reports are derived and rebuildable. Completion markers are written last and contain hashes of selected conversation artifacts. Local validation is relative to the observed inventory and available data; it cannot prove account-wide completeness.
 
 The audited directory is directly consumable by the unified Agent Session Archive adapter; it does not need a giant synthesized `conversations.json`:
 
@@ -63,12 +44,13 @@ See [Architecture](docs/ARCHITECTURE.md), [web contract](docs/WEB_CONTRACT.md), 
 ```sh
 npm test
 npm run typecheck
-npm run privacy:check
+npm run privacy:check -- --index
+node --test scripts/privacy-check.test.mjs
 npm run test:e2e
 npm run package
 ```
 
-The project has no runtime dependencies. Playwright, Vitest, TypeScript, and esbuild are development-only. Contributions must use synthetic fixtures and pass the staged privacy scanner; see [CONTRIBUTING.md](CONTRIBUTING.md).
+The project has no runtime package dependencies. Playwright, Vitest, TypeScript, and esbuild are development-only. Contributions must use synthetic fixtures and pass the staged privacy scanner; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License and provenance
 

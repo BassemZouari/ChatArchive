@@ -1,5 +1,7 @@
 # Troubleshooting
 
+The live browser adapter is legacy and unsupported for bulk acquisition. The notes below describe inherited behavior for authorized/synthetic contexts and local archives, not instructions to bypass access or service restrictions. Use official export; see [ADR 0001](adr/0001-supported-acquisition.md).
+
 ## No ChatGPT tab found
 
 Open `https://chatgpt.com/` in the same Chromium profile where the extension is installed, finish normal sign-in, refresh the page once so the content scripts load, then choose **Find tab** again. Incognito and a different browser profile are separate extension contexts.
@@ -30,7 +32,7 @@ Revalidation makes no provider requests. A missing/hash-mismatched derived file 
 
 ## Build or packaged browser test fails
 
-Use Node.js 20+, run `npm ci`, then `npm run check`. The packaged test needs Chromium; install Playwright Chromium with `npx playwright install chromium` or set `CHATGPT_EXPORTER_CHROME` to a compatible executable. The extension must remain Manifest V3 with only the permissions declared in `public/manifest.json`.
+Use the pinned Node.js 24 LTS toolchain, run `npm ci --ignore-scripts`, then `npm run check`. The packaged test needs Chromium; install Playwright Chromium with `npx playwright install chromium` or set `CHATGPT_EXPORTER_CHROME` to a compatible executable. The extension must remain Manifest V3 with only the permissions declared in `public/manifest.json`.
 
 ## Reporting a bug safely
 
