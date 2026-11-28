@@ -1,4 +1,4 @@
-# ChatArchive 0.2.0-preview.7 (local candidate)
+# ChatArchive 0.2.0-preview.8 (local candidate)
 
 **Technical preview — local supplied-data and synthetic validation.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
 
@@ -8,9 +8,13 @@
 - List, search, inspect and filter validated conversations, preserving message identities, branches and source timestamp tokens.
 - Export selected data as JSON, CSV or Markdown without replacing existing files.
 - Plan, migrate and verify supported historical legacy archive evidence separately.
-- Portable Windows and Linux launchers, bundled locked MIT dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
+- Portable Windows and Linux launchers, bundled locked MIT and Apache-2.0 dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
 
-## Changes since preview.6
+## Changes since preview.7
+
+- Local read-only MCP stdio server using official TypeScript SDK v2.4.0. Six bounded, scope-isolated tools for status, discovery, revisions, exact message/context and paginated conversation retrieval. Explicit cached versus reverified provenance. Portable package includes pinned SDK/core (Apache-2.0) and Zod (MIT) with licenses. No remote endpoint or archive mutations.
+
+## Earlier preview.7 changes
 
 - Separate versioned SQLite FTS5 index; transactional incremental synchronization, cached literal/phrase/token discovery, metadata filters and generation-checked pagination. Explicit reverified message/context and conversation retrieval. Full index verification and rebuild from preserved snapshots. Existing catalogs and snapshots remain unchanged; indexed discovery is not current source verification.
 

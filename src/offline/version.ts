@@ -1,1 +1,1 @@
-export const OFFLINE_VERSION = "0.2.0-preview.7";
+export const OFFLINE_VERSION = "0.2.0-preview.8";

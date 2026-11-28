@@ -23,6 +23,8 @@
     "node": ">=24 <25"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "@types/chrome": "^0.1.0",
     "@types/node": "^24.0.0",
     "@types/yauzl": "3.4.0",
@@ -34,7 +36,8 @@
     "playwright": "^1.54.0",
     "typescript": "^5.8.0",
     "vitest": "5.1.2",
-    "yauzl": "3.4.0"
+    "yauzl": "3.4.0",
+    "zod": "4.6.7"
   },
   "license": "MIT",
   "packageManager": "npm@11.17.0"

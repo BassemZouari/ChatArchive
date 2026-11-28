@@ -35,7 +35,7 @@ type Msg = {nodeId:string; messageId:string; parentNodeId:string|null; childNode
 const fields = "conversationId,revision,sourceFile,sourceOrdinal,sourceSha256,title,created,created_token,updated_token,currentNodeId,messageCount";
 const messageFields = "nodeId,messageId,parentNodeId,childNodeIds,role,selected,created,created_token,updated_token,body";
 const equal = (a:unknown,b:unknown) => JSON.stringify(a) === JSON.stringify(b);
-function meta(db:DatabaseSync):Meta {
+export function meta(db:DatabaseSync):Meta {
   const row = db.prepare("SELECT catalog,generation,text_bytes FROM meta WHERE id=1").get() as Meta|undefined;
   if (!row || !Number.isSafeInteger(row.generation) || row.generation < 0 || row.text_bytes < 0 || row.text_bytes > MAX_TEXT) throw new IndexError("Invalid index metadata");
   return row;
@@ -49,7 +49,7 @@ async function init(input:string) {
   await chmod(filename,0o600);
   return {index:root,schemaVersion:VERSION};
 }
-async function openIndex(input:string,write=false) {
+export async function openIndex(input:string,write=false) {
   const root = await externalDirectory(input);
   const filename=path.join(root,FILE);
   const info=await lstat(filename);
@@ -112,7 +112,7 @@ function verifyRegistration(db:DatabaseSync,s:Snapshot,registered:Observation[])
     .sort((a,b)=>String(a.conversationId)<String(b.conversationId)?-1:String(a.conversationId)>String(b.conversationId)?1:0);
   if(!equal(rows,registered)) throw new IndexError("Indexed provenance mismatch");
 }
-async function checkedArchive(root:string,s:Snapshot) {
+export async function checkedArchive(root:string,s:Snapshot) {
   const location=await externalDirectory(s.location);
   checkSeparate(root,location);
   const a=await openArchive(location);
