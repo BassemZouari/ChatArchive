@@ -1,4 +1,4 @@
-# ChatArchive 0.2.0-preview.6 (local candidate)
+# ChatArchive 0.2.0-preview.7 (local candidate)
 
 **Technical preview — local supplied-data and synthetic validation.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
 
@@ -10,7 +10,11 @@
 - Plan, migrate and verify supported historical legacy archive evidence separately.
 - Portable Windows and Linux launchers, bundled locked MIT dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
 
-## Changes since preview.5
+## Changes since preview.6
+
+- Separate versioned SQLite FTS5 index; transactional incremental synchronization, cached literal/phrase/token discovery, metadata filters and generation-checked pagination. Explicit reverified message/context and conversation retrieval. Full index verification and rebuild from preserved snapshots. Existing catalogs and snapshots remain unchanged; indexed discovery is not current source verification.
+
+## Earlier preview.6 changes
 
 - Local SQLite snapshot catalog with explicit comparison scopes, transactional registration, exact raw-record revision observations, verified cross-snapshot scan and selected revision inspection. Source snapshots remain unchanged. Catalog list/revision output is cached registration metadata; text indexing is deferred.
 

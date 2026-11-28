@@ -9,6 +9,13 @@ import { openArchive, conversationView, messageView, messageText, type ArchiveRe
 export const QUERY_COMMANDS = ["stats", "list", "search", "inspect", "export"];
 export const HELP = [
   "ChatArchive offline technical preview",
+  "  index-init INDEX | index-sync INDEX CATALOG | index-status INDEX | index-verify INDEX",
+  "  index-search INDEX --query TEXT [--unit messages|conversations] [--mode literal|phrase|tokens]",
+  "    [--scope LABEL] [--project ID] [--role ROLE] [--branch all|selected] [--from DATE] [--to DATE]",
+  "    [--conversation ID] [--revision HASH] [--snapshot ID] [--limit N] [--offset N --generation N]",
+  "  index-conversation INDEX SNAPSHOT-ID CONVERSATION-ID [--branch all|selected]",
+  "  index-message INDEX SNAPSHOT-ID CONVERSATION-ID NODE-ID [--before N] [--after N] [--leaf NODE-ID]",
+  "  Indexed discovery is cached, not current source verification; index-message re-verifies the snapshot.",
   "  catalog-init CATALOG",
   "  catalog-register CATALOG SNAPSHOT --scope LABEL",
   "  catalog-list CATALOG | catalog-verify CATALOG",
