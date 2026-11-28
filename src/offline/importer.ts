@@ -8,7 +8,8 @@ import { graphFindings } from "../chatgpt/capture";
 import { parseConversationDetail } from "../chatgpt/envelopes";
 import { normalizeConversation } from "../chatgpt/normalize";
 import { isJsonObject, stableStringify } from "../core/json";
-import { prettyJson, toJsonValue } from "../core/serialization";
+import { prettyJson } from "../core/serialization";
+import type { JsonValue } from "../core/types";
 import { copySources, LIMITS, type SourceFile, type SourceKind } from "./source";
 
 export type ImportStatus = "valid" | "incomplete" | "invalid" | "unsupported" | "duplicate" | "conflict";
@@ -143,7 +144,10 @@ async function buildSnapshot(input: string, output: string, kind:SourceKind): Pr
       // Reuse the legacy normalizer as a projection, not evidence of workspace identity.
       const normalized = { ...projected, provider: kind==="official"?"chatgpt-official-export":"chatgpt-pionxzh-export", workspaceFingerprint: null,
         sourceSnapshotId: snapshotId, sourceFile: file.name, sourceOrdinal: ordinal, sourceRecordSha256: row.recordSha256 };
-      const bytes = Buffer.from(stableStringify(toJsonValue(normalized)) + "\n");
+      // The normalizer produces JSON data from validated JSON, with no custom
+      // serializers. stableStringify already drops absent object fields and
+      // applies JSON encoding. Avoid another full stringify/parse clone.
+      const bytes = Buffer.from(stableStringify(normalized as unknown as JsonValue) + "\n");
       projectionBytes += bytes.length;
       if (bytes.length > LIMITS.recordBytes * 8 || projectionBytes > LIMITS.projectionBytes) throw new Error("Derived projection size limit exceeded");
       const relative = recordPath(id);
