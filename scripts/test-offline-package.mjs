@@ -70,5 +70,10 @@ try {
   } finally {await client.close();}
   assert.ok(files["node_modules/@modelcontextprotocol/server/LICENSE"]&&files["node_modules/@modelcontextprotocol/core/LICENSE"]&&files["node_modules/zod/LICENSE"]);
 
+  assert.ok(files["dist/offline/mcp-http.mjs"]&&files["node_modules/jose/LICENSE.md"]);
+  const http=spawnSync(process.execPath,[path.join(install,"dist/offline/mcp-http.mjs")],{cwd:root,encoding:"utf8",env:{...process.env,NODE_PATH:""}});
+  assert.equal(http.status,1);
+  assert.equal(http.stdout,"");
+  assert.match(http.stderr,/authenticated startup refused/);
   console.log("Portable offline package passed: "+match[2]);
 } finally { await rm(root,{recursive:true,force:true}); }

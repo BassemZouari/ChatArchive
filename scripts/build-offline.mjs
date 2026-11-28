@@ -27,4 +27,4 @@ async function buildEntry(entry, name) {
     }
   } finally { await rm(staging, { recursive: true, force: true }); }
 }
-await Promise.all([buildEntry("src/offline/cli.ts","cli"),buildEntry("src/mcp/stdio.ts","mcp")]);
+await Promise.all([buildEntry("src/offline/cli.ts","cli"),buildEntry("src/mcp/stdio.ts","mcp"),buildEntry("src/mcp/http.ts","mcp-http")]);
