@@ -169,28 +169,43 @@ export class ChatGptDetailFetcher {
 }
 
 export function graphFindings(detail: ChatGptConversationDetail): string[] {
-  const findings: string[] = [];
-  const nodes = detail.mapping;
-  const ids = new Set(Object.keys(nodes));
-  if (ids.size === 0) findings.push("mapping_empty");
-  if (detail.current_node && !ids.has(detail.current_node)) findings.push("current_node_missing");
-  for (const [id, node] of Object.entries(nodes)) {
-    if (node.parent !== null && !ids.has(node.parent)) findings.push(`parent_missing:${id}`);
-    for (const child of node.children) if (!ids.has(child)) findings.push(`child_missing:${id}`);
-  }
-  for (const start of ids) {
-    const seen = new Set<string>();
-    let current: string | null = start;
-    while (current !== null) {
-      if (seen.has(current)) {
-        findings.push(`cycle:${start}`);
-        break;
-      }
-      seen.add(current);
-      current = nodes[current]?.parent ?? null;
+  const findings = new Set<string>();
+  const nodes = new Map(Object.entries(detail.mapping));
+  const edges = new Map([...nodes].map(([id, node]) => [id, new Set(node.children)]));
+  const messages = new Set<string>();
+  let roots = 0;
+  if (!nodes.size) findings.add("mapping_empty");
+  if (detail.current_node !== null && !nodes.has(detail.current_node)) findings.add("current_node_missing");
+  for (const [id, node] of nodes) {
+    if (id !== node.id) findings.add("node_id_mismatch:" + id);
+    if (node.message) {
+      if (messages.has(node.message.id)) findings.add("duplicate_message_id");
+      messages.add(node.message.id);
+    }
+    if (node.parent === null) roots++;
+    else if (!nodes.has(node.parent)) findings.add("parent_missing:" + id);
+    else if (!edges.get(node.parent)!.has(id)) findings.add("parent_not_reciprocal:" + id);
+    if (edges.get(id)!.size !== node.children.length) findings.add("duplicate_child:" + id);
+    for (const child of edges.get(id)!) {
+      if (!nodes.has(child)) findings.add("child_missing:" + id);
+      else if (nodes.get(child)!.parent !== id) findings.add("child_not_reciprocal:" + id);
     }
   }
-  return [...new Set(findings)].sort();
+  if (roots > 1) findings.add("multiple_roots");
+  if (roots === 0 && nodes.size) findings.add("root_missing");
+  // Each parent edge is visited at most once, including deep graphs.
+  const visited = new Set<string>();
+  for (const start of nodes.keys()) {
+    const active = new Set<string>();
+    let current: string | null = start;
+    while (current !== null && nodes.has(current) && !visited.has(current)) {
+      if (active.has(current)) { findings.add("cycle:" + current); break; }
+      active.add(current);
+      current = nodes.get(current)!.parent;
+    }
+    for (const id of active) visited.add(id);
+  }
+  return [...findings].sort();
 }
 
 export class DetailCaptureError extends Error {

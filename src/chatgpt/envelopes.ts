@@ -1,3 +1,4 @@
+import { parseSourceTimestamp } from "./timestamp";
 import type { JsonValue } from "../core/types";
 
 export interface ChatGptSessionEnvelope {
@@ -104,11 +105,13 @@ export function parseConversationPage(value: unknown): ChatGptConversationPage {
 export function parseConversationDetail(value: unknown): ChatGptConversationDetail {
   const object = requireRecord(value, "conversation detail");
   const mappingObject = requireRecord(object.mapping, "conversation detail.mapping");
-  const mapping: Record<string, ChatGptMappingNode> = {};
+  const mapping: Record<string, ChatGptMappingNode> = Object.create(null);
   for (const [key, node] of Object.entries(mappingObject)) mapping[key] = parseMappingNode(node, key);
   const id = optionalString(object.id, "conversation detail.id");
   const conversationId = optionalString(object.conversation_id, "conversation detail.conversation_id");
   if (!id && !conversationId) throw new EnvelopeError("conversation detail requires id or conversation_id");
+  if (id && conversationId && id !== conversationId) throw new EnvelopeError("Conflicting conversation identities");
+  requiredIdentifier(id ?? conversationId, "conversation identity");
   return {
     ...object,
     ...(id ? { id } : {}),
@@ -269,10 +272,8 @@ function nullableFiniteNumber(value: unknown, name: string): number | null {
 }
 
 function nullableTimestamp(value: unknown, name: string): number | null {
-  if (typeof value !== "string") return nullableFiniteNumber(value, name);
-  const milliseconds = Date.parse(value);
-  if (!Number.isFinite(milliseconds)) throw new EnvelopeError(`${name} must be a finite number, ISO-8601 string, or null`);
-  return milliseconds / 1_000;
+  try { return parseSourceTimestamp(value); }
+  catch { throw new EnvelopeError(name + " must be a finite number, explicitly zoned ISO-8601 timestamp, or null"); }
 }
 
 function nonNegativeInteger(value: unknown, name: string): number {
