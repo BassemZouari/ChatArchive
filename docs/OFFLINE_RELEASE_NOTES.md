@@ -1,4 +1,4 @@
-# ChatArchive 0.2.0-preview.2
+# ChatArchive 0.2.0-preview.3 (local candidate)
 
 **Technical preview — synthetic validation only.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
 
@@ -10,7 +10,13 @@
 - Plan, migrate and verify supported historical legacy archive evidence separately.
 - Portable Windows and Linux launchers, bundled locked MIT dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
 
-## Changes since preview.1
+## Changes since preview.2
+
+- Read-only ordered-history search and exact revision inspection from verified migrated snapshots; graph and ordered coverage remain distinct.
+- Reuse strict JSON validation in a browser-safe core module without changing existing parser limits.
+- Repository-only controlled Chromium/OPFS acceptance runs the graph and ordered-history lifecycle, including interruption recovery, migration and CLI retrieval. No live-provider integration is enabled.
+
+## Earlier preview.2 changes
 
 - Clarified complete-conversation versus matching-message export, UTC date boundaries, temporary disk space and private output handling.
 - Include this release note and the security policy in the portable package.

@@ -6,6 +6,7 @@ import { verifyInventoryEvidence } from "../chatgpt/inventory-evidence";
 import { auditArchive } from "../chatgpt/audit";
 import { reconcileOrderedHistory, verifyOrderedHistoryEvidence, type OrderedHistoryCandidate, type PageObservation } from "./ordered-history";
 
+export type OrderedEvidenceReader = Pick<ArchiveFileSystem, "readByteChunks" | "readText" | "listPaths">;
 type Scope = Pick<PageObservation, "workspaceFingerprint" | "conversationId">;
 const HASH = /^[a-f0-9]{64}$/;
 const PAGE_LIMIT = 64 * 1024 * 1024;
@@ -24,7 +25,7 @@ function file(root: string, kind: "attempts"|"pages"|"revisions", hash: string):
   if (!HASH.test(hash)) fail("HASH");
   return root + "/" + kind + "/" + hash + ".json";
 }
-async function read(fs: ArchiveFileSystem, name: string, max: number): Promise<string | undefined> {
+async function read(fs: OrderedEvidenceReader, name: string, max: number): Promise<string | undefined> {
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
@@ -63,7 +64,7 @@ function inventoryPath(hash:string) {
   if(!HASH.test(hash)) fail("HASH");
   return "source/inventory/snapshots/inventory-"+hash+".json";
 }
-async function readAttempt(fs:ArchiveFileSystem,scope:Scope,root:string,revision:string):Promise<Attempt|null> {
+async function readAttempt(fs:OrderedEvidenceReader,scope:Scope,root:string,revision:string):Promise<Attempt|null> {
   const text=await read(fs,file(root,"attempts",revision),PAGE_LIMIT);
   if (!text) return null;
   const value:unknown=JSON.parse(text);
@@ -83,7 +84,7 @@ async function readAttempt(fs:ArchiveFileSystem,scope:Scope,root:string,revision
   return {inventoryHash:value.inventoryHash,pages:result};
 }
 
-async function inventoryIds(fs:ArchiveFileSystem,workspace:string,text:string|undefined) {
+async function inventoryIds(fs:OrderedEvidenceReader,workspace:string,text:string|undefined) {
   const value:unknown=text===undefined?null:JSON.parse(text);
   if (!isJsonObject(value) || value.workspaceFingerprint!==workspace ||
       !Array.isArray(value.conversations) || !await verifyInventoryEvidence(value,p=>fs.readText(p))) fail("INVENTORY");
@@ -156,7 +157,7 @@ export async function resumeOrderedHistory(fs:ArchiveFileSystem,scope:Scope,revi
 }
 
 /** Read-only, independently rebuilds every committed claim from retained source text. */
-export async function verifyOrderedRevision(fs: ArchiveFileSystem, scope: Scope, revision: string): Promise<OrderedHistoryCandidate | null> {
+export async function verifyOrderedRevision(fs: OrderedEvidenceReader, scope: Scope, revision: string): Promise<OrderedHistoryCandidate | null> {
   try {
     const root=await base(scope);
     const text=await read(fs,file(root,"revisions",revision),VIEW_LIMIT);
@@ -169,7 +170,30 @@ export async function verifyOrderedRevision(fs: ArchiveFileSystem, scope: Scope,
   } catch { return null; }
 }
 
-export async function reportOrderedHistory(fs: ArchiveFileSystem, scope: Scope) {
+/** Retrieve a verified historical observation and its original inventory context.
+ * Listing metadata is not silently replaced by the current inventory.
+ */
+export async function readVerifiedOrderedObservation(fs:OrderedEvidenceReader,scope:Scope,revision:string) {
+  const history=await verifyOrderedRevision(fs,scope,revision);
+  if(!history) return null;
+  const root=await base(scope);
+  const attempt=await readAttempt(fs,scope,root,revision);
+  if(!attempt) return null;
+  const text=await read(fs,inventoryPath(attempt.inventoryHash),PAGE_LIMIT);
+  if(!text || await sha256Hex(text)!==attempt.inventoryHash) return null;
+  const inventory=JSON.parse(text) as {conversations:Array<{conversationId:string;title:string|null;memberships:unknown[]}>};
+  const listing=inventory.conversations.find(row=>row.conversationId===scope.conversationId);
+  if(!listing) return null;
+  const first=history.pages[0];
+  if(!first) return null;
+  const pageText=await read(fs,file(root,"pages",first.sha256),PAGE_LIMIT);
+  if(!pageText || await sha256Hex(pageText)!==first.sha256) return null;
+  const page:unknown=JSON.parse(pageText);
+  const sourceTitle=isJsonObject(page)&&typeof page.title==="string"?page.title:null;
+  return {revision,inventorySha256:attempt.inventoryHash,listing,sourceTitle,history};
+}
+
+export async function reportOrderedHistory(fs: OrderedEvidenceReader, scope: Scope) {
   const root=await base(scope);
   const paths=await fs.listPaths(root);
   const attempts=new Set<string>(), revisions=new Set<string>(), pages=new Set<string>(), referenced=new Set<string>();
