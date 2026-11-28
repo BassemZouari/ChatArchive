@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -48,5 +50,25 @@ try {
   assert.equal(JSON.parse(run("export",archive,"--output",output)).count,1);
   assert.equal(JSON.parse(await readFile(output,"utf8")).rows[0].messageId,"message-fixture");
   assert.equal(JSON.parse(run("import",source,archive)).unchanged,true);
+  const data=path.join(root,"data");await mkdir(data);
+  const catalog=path.join(data,"catalog"),index=path.join(data,"index");
+  run("catalog-init",catalog);run("catalog-register",catalog,archive,"--scope","package");
+  run("index-init",index);run("index-sync",index,catalog);
+  const client=new Client({name:"portable-package-smoke",version:"1.0.0"});
+  const transport=new StdioClientTransport({command:process.execPath,args:[path.join(install,"dist/offline/mcp.mjs"),"--index",index,"--catalog",catalog,"--scope","package"],cwd:root,stderr:"pipe"});
+  let stderr="";transport.stderr?.on("data",chunk=>{stderr+=String(chunk);});
+  try {
+    await client.connect(transport);
+    assert.equal((await client.listTools()).tools.length,6);
+    const result=await client.callTool({name:"search_messages",arguments:{query:"fixture text"}});
+    assert.ok(!result.isError);assert.equal(result.structuredContent.count,1);
+    const hit=result.structuredContent.rows[0];
+    const retrieved=await client.callTool({name:"get_message",arguments:{snapshot:hit.snapshotId,conversation:hit.conversationId,revision:hit.revision,node:hit.nodeId}});
+    assert.ok(!retrieved.isError);assert.equal(retrieved.structuredContent.verification,"snapshot_reverified");
+    assert.equal(retrieved.structuredContent.anchor.text,"portable fixture text");
+    assert.equal(stderr,"");
+  } finally {await client.close();}
+  assert.ok(files["node_modules/@modelcontextprotocol/server/LICENSE"]&&files["node_modules/@modelcontextprotocol/core/LICENSE"]&&files["node_modules/zod/LICENSE"]);
+
   console.log("Portable offline package passed: "+match[2]);
 } finally { await rm(root,{recursive:true,force:true}); }

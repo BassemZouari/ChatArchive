@@ -21,23 +21,24 @@ async function addDirectory(root) {
   }
 }
 await add("dist/offline/cli.mjs");
+await add("dist/offline/mcp.mjs");
 await add("LICENSE");
 await add("README.md","docs/OFFLINE_CLI.md");
 await add("OFFLINE_IMPORT.md","docs/OFFLINE_IMPORT.md");
 await add("RELEASE_NOTES.md","docs/OFFLINE_RELEASE_NOTES.md");
 await add("SECURITY.md");
-const dependencies = ["jsonc-parser","pend","yauzl"];
+const dependencies = ["jsonc-parser","pend","yauzl","@modelcontextprotocol/server","@modelcontextprotocol/core","zod"];
 const notices = [];
 for (const name of dependencies) {
   const root = "node_modules/"+name;
   const metadata = JSON.parse(await readFile(root+"/package.json","utf8"));
-  if (metadata.version !== lock.packages[root]?.version || metadata.license !== "MIT")
+  if (metadata.version !== lock.packages[root]?.version || metadata.license !== (name.startsWith("@modelcontextprotocol/") ? "Apache-2.0" : "MIT"))
     throw Error("Unexpected runtime dependency version or license");
   if (Object.keys(metadata.dependencies ?? {}).some(dep=>!dependencies.includes(dep))) throw Error("Missing runtime dependency");
   await addDirectory(root);
   if (!Object.keys(files).some(file=>file.startsWith(root+"/") && /\/license(?:\.md)?$/i.test(file)))
     throw Error("Missing dependency license");
-  notices.push(name+" "+metadata.version+" (MIT); license in "+root);
+  notices.push(name+" "+metadata.version+" ("+metadata.license+"); license in "+root);
 }
 files["THIRD_PARTY_NOTICES.txt"] = new TextEncoder().encode("ChatArchive retains original MIT authorship. Bundled runtime dependencies:\n"+notices.join("\n")+"\n");
 files["chatarchive.cmd"] = new TextEncoder().encode('@echo off\r\nnode "%~dp0dist\\offline\\cli.mjs" %*\r\nexit /b %errorlevel%\r\n');
