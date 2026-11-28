@@ -1,3 +1,4 @@
+import { normalizeProjectCursor } from "./project-cursor";
 import { parseSourceTimestamp } from "./timestamp";
 import type { ArchiveFileSystem } from "../core/filesystem";
 import { hashJson, sha256Hex } from "../core/hash";
@@ -472,9 +473,8 @@ function nullableTotal(value: JsonValue | undefined, name: string): number | nul
 }
 
 function optionalCursor(value: JsonValue | undefined, name: string): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== "string" || !/^[A-Za-z0-9._~-]{1,512}$/.test(value)) throw new InventoryError("INVALID_INVENTORY_ENVELOPE", `${name} is invalid.`);
-  return value;
+  try { return normalizeProjectCursor(value); }
+  catch { throw new InventoryError("INVALID_INVENTORY_ENVELOPE", `${name} is invalid.`); }
 }
 
 function parseProject(value: JsonObject, index: number): Omit<InventoryProject, "rawHash"> {

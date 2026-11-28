@@ -1,3 +1,5 @@
+import { normalizeProjectCursor } from "../../src/chatgpt/project-cursor";
+import { verifyInventoryEvidence } from "../../src/chatgpt/inventory-evidence";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryArchiveFileSystem } from "../../src/core/filesystem";
@@ -165,6 +167,42 @@ describe("ChatGPT complete inventory", () => {
       await expect(engine.run()).rejects.toMatchObject({ code: nextCursor === "cursor-2" ? "INVENTORY_PREMATURE_EMPTY_PAGE" : "INVENTORY_CURSOR_CYCLE" });
       expect(projectCalls).toBeGreaterThan(0);
     }
+  });
+
+  it("reconciles extended project cursors identically in capture and independent audit", async () => {
+    const fs = new MemoryArchiveFileSystem();
+    const longCursor = "a".repeat(600) + "+/=:";
+    const requested: unknown[] = [];
+    const transport = scriptedTransport(operation => {
+      if (operation.operation === "conversation_page") return page([], 0, 0);
+      if (operation.operation === "project_page") {
+        requested.push(operation.parameters.cursor);
+        if (operation.parameters.cursor === null) return { items: [{ id: "project-1" }], cursor: longCursor };
+        if (operation.parameters.cursor === longCursor) return { items: [{ id: "project-2" }], cursor: 42 };
+        if (operation.parameters.cursor === "42") return { items: [], cursor: "" };
+      }
+      if (operation.operation === "project_conversation_page") {
+        return { items: [{ id: operation.parameters.projectId + "-conversation", title: null, create_time: null, update_time: null }], cursor: "" };
+      }
+      throw new Error("Unexpected synthetic request");
+    });
+    const inventory = await new ChatGptInventoryEngine({transport,filesystem:fs,workspace,
+      settings:{...DEFAULT_INVENTORY_SETTINGS,includeArchived:false,includeShared:false,includeProjects:true}
+    }).run();
+    expect(requested).toEqual([null,longCursor,"42"]);
+    expect(inventory.conversations).toHaveLength(2);
+    expect(await verifyInventoryEvidence(inventory, p=>fs.readText(p))).toBe(true);
+    const altered = JSON.parse(JSON.stringify(inventory));
+    altered.pages.find((p:{nextCursor:unknown})=>p.nextCursor===longCursor).nextCursor="wrong";
+    expect(await verifyInventoryEvidence(altered,p=>fs.readText(p))).toBe(false);
+  });
+
+  it("rejects malformed extended cursors without leaking their values", () => {
+    for (const cursor of ["private cursor with spaces","a".repeat(4097),"cursor\n",-1,1.5,Number.MAX_SAFE_INTEGER+1,{},true]) {
+      expect(()=>normalizeProjectCursor(cursor)).toThrow("Invalid recorded project cursor");
+    }
+    expect(normalizeProjectCursor(0)).toBe("0");
+    expect(normalizeProjectCursor("")).toBeNull();
   });
 
   it("writes raw evidence before refusing to publish an incomplete inventory", async () => {
