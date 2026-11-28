@@ -1,6 +1,6 @@
 # ChatArchive offline technical preview
 
-ChatArchive is an independent MIT-licensed continuation of ChatGPTExporter, originally developed by Travis Hinton. This offline CLI reads user-requested official exports or validated legacy evidence snapshots. It never signs in or retrieves conversations over the network.
+ChatArchive is an independent MIT-licensed continuation of ChatGPTExporter, originally developed by Travis Hinton. This offline CLI reads locally supplied pionxzh/chatgpt-exporter JSON, user-requested official exports or validated legacy evidence snapshots. It never signs in or retrieves conversations over the network.
 
 ## Run the portable package
 
@@ -18,12 +18,13 @@ Examples below use `chatarchive.cmd` in PowerShell (prefix `.\` in the applicati
     .\chatarchive.cmd inspect "D:\Personal\snapshot" CONVERSATION-ID --branch selected
     .\chatarchive.cmd export "D:\Personal\snapshot" --format csv --unit messages --from 2026-10-01 --to 2026-12-01 --output "D:\Personal\messages.csv"
 
-Use a private location outside the application/source checkout. Input and output directories must not overlap. The output parent must exist. No automatic overwrite. Keep your original ZIP. See OFFLINE_IMPORT.md (source tree: docs/OFFLINE_IMPORT.md) for exact format and integrity limitations. The technical preview uses synthetic validation only, not verified compatibility with every current real export.
+Use a private location outside the application/source checkout. Input and output directories must not overlap. The output parent must exist. No automatic overwrite. Keep your original ZIP. See OFFLINE_IMPORT.md (source tree: docs/OFFLINE_IMPORT.md) for exact format and integrity limitations. Automated tests use synthetic fixtures. One actual user-supplied third-party conversation has been reconciled locally; compatibility with broader real exports and account-wide coverage remain unverified.
 
 ## Commands and data contract
 
 - `import SOURCE DESTINATION` reads selected conversation JSON from an official ZIP or extracted directory. Repeat import checks the existing snapshot; never overwrite.
-- `verify ARCHIVE` verifies an official snapshot; `verify-legacy ARCHIVE` verifies a migrated legacy snapshot.
+- `import-pionxzh SOURCE DESTINATION` imports locally supplied native third-party JSON (a single file or dedicated flat JSON directory) with user-declared provenance. Repeat import verifies unchanged evidence.
+- `verify ARCHIVE` verifies an official or native third-party snapshot; `verify-legacy ARCHIVE` verifies a migrated legacy snapshot.
 - `plan-legacy SOURCE`, `migrate-legacy SOURCE DESTINATION PLAN-ID` preserve the original legacy evidence into a separate snapshot.
 - `stats ARCHIVE` reports scope, counts, warnings and unresolved identities without displaying their unvalidated content.
 - `list ARCHIVE` lists validated conversations. `search ARCHIVE --query TEXT` matches a case-insensitive literal substring in titles or projected message text. Both accept `--from`, `--to`, `--branch all|selected`. `inspect ARCHIVE ID` displays nodes, messages, branches and provenance. A selected-branch view retains the full node relationship graph and explicitly restricts message display.
