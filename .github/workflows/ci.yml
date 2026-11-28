@@ -1,0 +1,61 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: quality (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - name: Verify toolchain
+        run: node -e "const p=require('./package.json');const n=require('node:child_process').execSync('npm --version',{encoding:'utf8'}).trim();if('npm@'+n!==p.packageManager)throw Error('Unexpected npm version '+n);console.log(process.version,n)"
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Typecheck, unit and integration tests, privacy and build
+        run: npm run check
+      - name: Privacy scanner regression tests
+        run: node --test scripts/privacy-check.test.mjs
+      - name: Full index privacy check
+        run: npm run privacy:check -- --index
+      - name: Dependency advisory gate
+        run: npm audit --audit-level=moderate
+      - name: Install Chromium (Linux)
+        if: runner.os == 'Linux'
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Install Chromium (Windows)
+        if: runner.os == 'Windows'
+        run: npx --no-install playwright install chromium
+      - name: Locate OpenSSL (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $gitOpenSSL = Join-Path $env:ProgramFiles 'Git\usr\bin'
+          if (!(Test-Path (Join-Path $gitOpenSSL 'openssl.exe'))) { throw 'Git for Windows OpenSSL missing' }
+          $gitOpenSSL | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Synthetic packaged browser test
+        run: npm run test:e2e
+      - name: Reproducible release package
+        run: node scripts/check-package.mjs
