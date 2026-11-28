@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { lstat, mkdir, readdir } from "node:fs/promises";
+import { lstat, mkdir, opendir } from "node:fs/promises";
 import path from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -65,15 +65,25 @@ export async function copySources(input: string, target: string, limits = LIMITS
   const info = await lstat(input);
   if (info.isSymbolicLink()) throw new Error("Symbolic link input is unsupported");
   if (info.isDirectory()) {
-    const entries = await readdir(input, { withFileTypes: true });
-    for (const entry of entries) {
-      register(entry.name);
-      if (!selected(entry.name)) continue;
-      const file = path.join(input, entry.name);
-      const stat = await lstat(file);
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("Conversation input must be a regular file");
-      await copy(entry.name, createReadStream(file), stat.size);
+    // Enumerate nested names too, but never copy nested entries or follow links.
+    // This gives extracted and ZIP layouts the same conversation-file boundary.
+    async function walk(directory: string, prefix: string, depth: number): Promise<void> {
+      if (depth > limits.depth) throw new Error("Input directory depth limit exceeded");
+      for await (const entry of await opendir(directory)) {
+        const name = prefix + entry.name;
+        register(name);
+        if (entry.isSymbolicLink()) throw new Error("Symbolic link input entry is unsupported");
+        const file = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          await walk(file, name + "/", depth + 1);
+        } else if (selected(name)) {
+          const stat = await lstat(file);
+          if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("Conversation input must be a regular file");
+          await copy(name, createReadStream(file), stat.size);
+        }
+      }
     }
+    await walk(input, "", 0);
   } else if (info.isFile() && path.extname(input).toLowerCase() === ".zip") {
     const zip = await openPromise(input, { lazyEntries: true, autoClose: false, strictFileNames: true, validateEntrySizes: true });
     try {

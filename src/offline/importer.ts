@@ -170,7 +170,7 @@ async function buildSnapshot(input: string, output: string): Promise<OfflineMani
       const projected = normalizeConversation(detail, {
         logicalKey: snapshotId + "/" + id, conversationId: id, title: detail.title,
         createTime: detail.create_time, updateTime: detail.update_time, memberships: [], listingHashes: [],
-      }, snapshotId);
+      }, snapshotId, (left, right) => left < right ? -1 : left > right ? 1 : 0);
       // Reuse the legacy normalizer as a projection, not evidence of workspace identity.
       const normalized = { ...projected, provider: "chatgpt-official-export", workspaceFingerprint: null,
         sourceSnapshotId: snapshotId, sourceFile: file.name, sourceOrdinal: ordinal, sourceRecordSha256: row.recordSha256 };
@@ -202,6 +202,8 @@ async function buildSnapshot(input: string, output: string): Promise<OfflineMani
   };
   const text = prettyJson(manifest);
   if (Buffer.byteLength(text) > LIMITS.fileBytes) throw new Error("Manifest size limit exceeded");
+  // A manifest must satisfy the same parser limits used by verification.
+  strictJson(text);
   await writeFile(path.join(output, "archive.json"), text, { flag: "wx", mode: 0o600 });
   return manifest;
 }

@@ -116,6 +116,56 @@ describe("official offline snapshots", () => {
     expect(result.manifest.counts.valid).toBe(1000);
     expect(result.manifest.records).toHaveLength(1000);
   }), 30000);
+  it("refuses nested conversation files consistently for ZIP and directory inputs", async () => fixture(async root => {
+    const source = await directory(root, [conversationDetail()]);
+    await mkdir(path.join(source, "nested"));
+    await writeFile(path.join(source, "nested", "conversations.json"), "[]");
+    await expect(importOfficial(source, path.join(root, "snapshot"))).rejects.toThrow("Unsupported conversation filename");
+  }));
+  it("accepts a deep valid graph and verifies its deterministic projection", async () => fixture(async root => {
+    const detail = conversationDetail();
+    detail.mapping = {};
+    for (let i = 0; i < 5000; i++) {
+      const id = "node-" + i;
+      detail.mapping[id] = { id, parent: i ? "node-" + (i - 1) : null, children: i < 4999 ? ["node-" + (i + 1)] : [], message: null };
+    }
+    detail.current_node = "node-4999";
+    const source = await directory(root, [detail]);
+    const output = path.join(root, "snapshot");
+    expect((await importOfficial(source, output)).manifest.counts.valid).toBe(1);
+    expect((await verifyOfficial(output)).counts.valid).toBe(1);
+  }), 30000);
+  it("does not make an unsupported or missing graph projection look selected", async () => fixture(async root => {
+    const detail = conversationDetail();
+    detail.current_node = "missing";
+    const source = await directory(root, [detail]);
+    const output = path.join(root, "snapshot");
+    const result = await importOfficial(source, output);
+    expect(result.manifest.counts.incomplete).toBe(1);
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    expect(projection.messages.every((message: {selected: boolean}) => !message.selected)).toBe(true);
+  }));
+  it("preserves the known UTC instant and raw unknown-local-offset representation", async () => fixture(async root => {
+    const source = await directory(root, [{ ...conversationDetail(), create_time: "2026-01-02T12:00:00-00:00" }]);
+    const result = await importOfficial(source, path.join(root, "snapshot"));
+    expect(result.manifest.counts.valid).toBe(1);
+    expect(await readFile(path.join(root, "snapshot", "source", "conversations.json"), "utf8")).toContain("-00:00");
+    const projection = JSON.parse(await readFile(path.join(root, "snapshot", recordPath("conversation-1")), "utf8"));
+    expect(projection.createTime).toBe(Date.parse("2026-01-02T12:00:00Z") / 1000);
+  }));
+  it("uses locale-independent ordering for normalized node identities", async () => fixture(async root => {
+    const detail = conversationDetail();
+    for (const id of ["z", "Z", "_z", "a"]) {
+      detail.mapping[id] = { id, parent: "root-1", children: [], message: null };
+      detail.mapping["root-1"]!.children.push(id);
+    }
+    const source = await directory(root, [detail]);
+    const output = path.join(root, "snapshot");
+    await importOfficial(source, output);
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    const ids = projection.nodes.map((node: {id: string}) => node.id);
+    expect(ids).toEqual([...ids].sort());
+  }));
   it("rejects a corrupt ZIP payload before writing a completion manifest", async () => fixture(async root => {
     const input = path.join(root, "fixture.zip");
     const bytes = Buffer.from(zipSync({ "conversations.json": [strToU8("[]"), { level: 0 }] }));
