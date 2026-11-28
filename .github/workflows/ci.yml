@@ -36,6 +36,9 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Typecheck, unit and integration tests, privacy and build
         run: npm run check
+      - name: Unit and integration coverage report
+        if: runner.os == 'Linux'
+        run: npm run test:coverage
       - name: Privacy scanner regression tests
         run: node --test scripts/privacy-check.test.mjs
       - name: Full index privacy check
