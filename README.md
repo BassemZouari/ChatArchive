@@ -1,4 +1,6 @@
-# ChatGPTExporter
+# ChatArchive
+
+> Independent continuation of [ChatGPTExporter](https://github.com/siraht/ChatGPTExporter), originally developed by Travis Hinton. The original Git history, authorship and MIT license are preserved. This repository is maintained independently; it is not an official OpenAI product. Compatibility with the current ChatGPT web interface is not yet fully verified.
 
 ChatGPTExporter is a local, resumable browser extension for archiving the ChatGPT web history available to your signed-in account. It inventories main, archived, project, shared, and explicitly selected workspace scopes before downloading conversation graphs, account artifacts, and referenced files.
 
@@ -21,8 +23,8 @@ This is an independent community project and is not affiliated with or endorsed 
 Requirements are Node.js 20+ and a Chromium browser that supports Manifest V3 and the File System Access API.
 
 ```sh
-git clone https://github.com/siraht/ChatGPTExporter.git
-cd ChatGPTExporter
+git clone https://github.com/bassemzouari/ChatArchive.git
+cd ChatArchive
 npm ci
 npm run check
 npm run test:e2e
