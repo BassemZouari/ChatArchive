@@ -1,12 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 
 const staged = process.argv.includes("--staged");
 const root = process.cwd();
-const names = gitNames(staged);
-const forbiddenPaths = /^(?:captures|exports|archives|private|live-data|browser-profile|research\/repos|ChatGPTExport-[^/]+)\//;
-const forbiddenExtensions = /\.(?:har|crx|p12|pem|key)$/i;
+const indexOnly = staged || process.argv.includes("--index");
+const maxBytes = 8 * 1024 * 1024;
+const names = gitNames(staged, indexOnly);
+const index = indexOnly ? indexEntries() : new Map();
+const forbiddenPaths = /(?:^|\/)(?:captures|exports|archives|private|live-data|browser-profile|research\/repos|ChatGPTExport-[^/]+|node_modules|dist|test-results|playwright-report|coverage)(?:\/|$)/i;
+const forbiddenExtensions = /\.(?:har|crx|p12|pem|key|zip|log|sqlite|db)$/i;
+const forbiddenEnvironment = /(?:^|\/)\.env(?:\.(?!example$)[^/]+)?$/i;
 const patterns = [
   {
     label: "authorization credential",
@@ -36,23 +40,34 @@ const patterns = [
 const findings = [];
 
 for (const name of names) {
-  if (forbiddenPaths.test(name) || forbiddenExtensions.test(name)) {
-    findings.push(`${name}: private artifact path or extension is forbidden`);
+  if (forbiddenPaths.test(name) || forbiddenExtensions.test(name) || forbiddenEnvironment.test(name)) {
+    findings.push("Private artifact path or extension is forbidden (path withheld).");
     continue;
   }
-  if (/^(?:package-lock\.json|dist\/|node_modules\/)/.test(name)) continue;
   let content;
   try {
-    content = await readFile(path.join(root, name), "utf8");
+    let bytes;
+    if (indexOnly) {
+      const entry = index.get(name);
+      if (!entry || !["100644", "100755"].includes(entry.mode)) throw new Error("unsupported index entry");
+      bytes = git(["cat-file", "blob", entry.oid]);
+    } else {
+      const filename = path.join(root, name);
+      const info = await lstat(filename);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > maxBytes) throw new Error("unsupported file");
+      bytes = await readFile(filename);
+    }
+    if (bytes.length > maxBytes || bytes.includes(0)) throw new Error("unsupported binary or oversized file");
+    content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
+    findings.push("A file could not be inspected safely (path withheld).");
     continue;
   }
-  if (content.includes("\u0000")) continue;
   for (const pattern of patterns) {
     pattern.regex.lastIndex = 0;
     for (const match of content.matchAll(pattern.regex)) {
       const line = content.slice(0, match.index).split("\n").length;
-      findings.push(`${name}:${line}: possible ${pattern.label}`);
+      findings.push("File at line " + line + ": possible " + pattern.label + " (path and value withheld)");
     }
   }
 }
@@ -61,14 +76,30 @@ if (findings.length) {
   console.error("Privacy check failed:\n" + findings.map((finding) => `- ${finding}`).join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`Privacy check passed for ${names.length} ${staged ? "staged" : "tracked/unignored"} files.`);
+  console.log(`Privacy check passed for ${names.length} ${staged ? "staged" : indexOnly ? "index" : "tracked/unignored"} files.`);
 }
 
-function gitNames(onlyStaged) {
+function git(args) {
+  return execFileSync("git", args, { cwd: root, maxBuffer: maxBytes + 1024, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+function decodeNames(bytes) {
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes).split("\u0000").filter(Boolean);
+}
+
+function gitNames(onlyStaged, onlyIndex) {
   const args = onlyStaged
-    ? ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]
-    : ["ls-files", "--cached", "--others", "--exclude-standard", "-z"];
-  const output = execFileSync("git", args, { cwd: root });
-  return output.toString("utf8").split("\u0000").filter(Boolean);
+    ? ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMT", "-z"]
+    : ["ls-files", "--cached", ...(onlyIndex ? [] : ["--others", "--exclude-standard"]), "-z"];
+  return [...new Set(decodeNames(git(args)))];
 }
 
+function indexEntries() {
+  const entries = new Map();
+  for (const record of decodeNames(git(["ls-files", "--stage", "-z"]))) {
+    const match = /^([0-7]{6}) ([a-f0-9]{40,64}) ([0-3])\t([\s\S]+)$/.exec(record);
+    if (!match || match[3] !== "0") throw new Error("Unmerged or invalid Git index; privacy check cannot proceed.");
+    entries.set(match[4], { mode: match[1], oid: match[2] });
+  }
+  return entries;
+}

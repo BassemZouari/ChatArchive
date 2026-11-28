@@ -16,7 +16,7 @@ This reduces accidental exposure; it does not make a malicious extension safe. I
 
 ## Repository safeguards
 
-The repository ignores captures, exports, archives, browser profiles, HAR files, credentials, environment overrides, build products, and research checkouts. A pre-commit privacy scanner rejects common token/cookie headers, JWT-like values, high-entropy secrets, response-envelope patterns, and private-export paths. Synthetic fixtures use obvious non-secret values and must contain no copied personal text.
+The repository ignores captures, exports, archives, browser profiles, HAR files, credentials, environment overrides, build products, and research checkouts. A pre-commit privacy scanner checks staged Git blobs for known token/cookie patterns, JWT-like values, private keys, signed URL patterns and prohibited artifact paths. It fails closed on unsupported binary, oversized or unreadable entries. It does not detect every secret or personal record. Run npm run privacy:check -- --index for the full index, and the default command for working-tree files. Diagnostics withhold file names and matched values; inspect locally, never paste suspected secrets. Synthetic fixtures use obvious non-secret values and must contain no copied personal text.
 
 The scanner is defense in depth, not permission to stage private artifacts. Review `git status`, staged diffs, and the final tracked tree before every public push.
 

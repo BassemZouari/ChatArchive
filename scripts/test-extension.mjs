@@ -15,6 +15,38 @@ const certificatePath = path.join(temporaryRoot, "certificate.pem");
 const keyPath = path.join(temporaryRoot, "key.pem");
 let conversationListingRequests = 0;
 let batchRequests = 0;
+let responseGate;
+function holdNext(kind) {
+  if (responseGate) throw new Error("A fixture response is already held");
+  let arrived;
+  let release;
+  const gate = {
+    kind,
+    arrived: new Promise((resolve) => { arrived = resolve; }),
+    released: new Promise((resolve) => { release = resolve; }),
+    signalArrival: () => arrived(),
+    release: () => release(),
+  };
+  responseGate = gate;
+  return gate;
+}
+async function awaitFixtureGate(kind) {
+  const gate = responseGate;
+  if (gate?.kind !== kind) return;
+  responseGate = undefined;
+  gate.signalArrival();
+  await gate.released;
+}
+async function waitForArrival(gate) {
+  let timer;
+  try {
+    await Promise.race([gate.arrived, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Fixture request did not arrive")), 15000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 execFileSync("openssl", [
   "req", "-x509", "-newkey", "rsa:2048", "-nodes",
   "-keyout", keyPath,
@@ -71,7 +103,7 @@ const server = https.createServer({
     }
     const authorized = request.headers.authorization === "Bearer synthetic-page-local-secret"
       && request.headers["x-authorization"] === "Bearer synthetic-page-local-secret";
-    setTimeout(() => {
+    void awaitFixtureGate("listing").then(() => {
       response.writeHead(authorized ? 200 : 401, { "Content-Type": "application/json" });
       response.end(JSON.stringify(authorized ? {
         items: [
@@ -82,7 +114,7 @@ const server = https.createServer({
         offset: Number(requestUrl.searchParams.get("offset") ?? 0),
         limit: Number(requestUrl.searchParams.get("limit") ?? 100),
       } : { error: "fixture rejected request" }));
-    }, 75);
+    });
     return;
   }
   if (requestUrl.pathname === "/backend-api/conversations/batch") {
@@ -91,10 +123,10 @@ const server = https.createServer({
     request.on("data", (chunk) => { body += chunk; });
     request.on("end", () => {
       const ids = JSON.parse(body).conversation_ids;
-      setTimeout(() => {
+      void awaitFixtureGate("batch").then(() => {
         response.writeHead(200, { "Content-Type": "application/json" });
         response.end(JSON.stringify(ids.map(syntheticConversation)));
-      }, 75);
+      });
     });
     return;
   }
@@ -143,6 +175,7 @@ const address = server.address();
 if (!address || typeof address === "string") throw new Error("Synthetic ChatGPT server did not expose a TCP port.");
 
 let context;
+let heldResponse;
 try {
   const chromeExecutable = await findChromeExecutable();
   if (!chromeExecutable) {
@@ -315,9 +348,14 @@ try {
   await dashboard.locator("#scope-shared").uncheck();
   await dashboard.locator("#request-delay").fill("100");
   const listingRequestsBeforeInventory = conversationListingRequests;
+  heldResponse = holdNext("listing");
   await dashboard.locator("#run-inventory").click();
+  await waitForArrival(heldResponse);
   await dashboard.locator("#pause-run:not([disabled])").click();
   await dashboard.locator('#status[data-state="paused"]').waitFor();
+  heldResponse.release();
+  await dashboard.waitForFunction(archiveContains, "/source/inventory/main/");
+  // Observe the quiet period only after the first checkpoint is recorded.
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert(conversationListingRequests === listingRequestsBeforeInventory + 1, "Pause allowed the next inventory request to start.");
   await dashboard.locator("#resume-run:not([disabled])").click();
@@ -328,22 +366,39 @@ try {
   await dashboard.locator("#scope-account").uncheck();
   await dashboard.locator("#scope-assets").uncheck();
   await dashboard.locator("#batch-size").fill("1");
+  heldResponse = holdNext("batch");
   await dashboard.locator("#run-capture").click();
+  await waitForArrival(heldResponse);
   await dashboard.locator("#pause-run:not([disabled])").click();
   await dashboard.locator('#status[data-state="paused"]').waitFor();
+  heldResponse.release();
+  await dashboard.waitForFunction(archiveContains, "/conversations/conversation-1/complete.json");
+  // Observe the quiet period only after the first checkpoint is recorded.
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert(batchRequests === 1, "Pause allowed the next capture batch to start.");
   await dashboard.locator("#resume-run:not([disabled])").click();
   await dashboard.locator('#status[data-state="complete"]').waitFor({ timeout: 15_000 });
   assert((await dashboard.locator("#status").textContent())?.includes("Capture complete"), "Dashboard capture did not reach an audited complete state.");
+  assert(batchRequests === 2, "Resume did not complete exactly the remaining capture batch.");
   const firstTreeHash = await dashboard.evaluate(hashAuthoritativeArchiveTree);
   assert(firstTreeHash.pathCount >= 18 && typeof firstTreeHash.hash === "string", "Packaged dashboard did not publish the expected archive tree.");
   await dashboard.locator("#revalidate").click();
   await dashboard.locator('#status[data-state="complete"]').waitFor();
   const secondTreeHash = await dashboard.evaluate(hashAuthoritativeArchiveTree);
   assert(secondTreeHash.hash === firstTreeHash.hash, "Revalidate-only changed authoritative conversation/archive bytes.");
-  console.log(`Chromium packaged dashboard, pause/resume, directory, and archive-tree test passed (${firstTreeHash.hash.slice(0, 12)}).`);
+  const listingRequestsBeforeCancel = conversationListingRequests;
+  heldResponse = holdNext("listing");
+  await dashboard.locator("#run-inventory").click();
+  await waitForArrival(heldResponse);
+  await dashboard.locator("#cancel-run:not([disabled])").click();
+  heldResponse.release();
+  await dashboard.locator('#status[data-state="error"]').waitFor();
+  assert((await dashboard.locator("#status").textContent())?.includes("cancelled"), "Cancellation did not reach a terminal cancelled state.");
+  assert(conversationListingRequests === listingRequestsBeforeCancel + 1, "Cancellation allowed another inventory request.");
+  assert((await dashboard.evaluate(hashAuthoritativeArchiveTree)).hash === firstTreeHash.hash, "Cancellation changed authoritative archive bytes.");
+  console.log("Chromium packaged dashboard, pause/resume/cancel, directory, and archive-tree test passed (" + firstTreeHash.hash.slice(0, 12) + ").");
 } finally {
+  heldResponse?.release();
   await context?.close();
   await new Promise((resolve) => server.close(resolve));
   await rm(temporaryRoot, { recursive: true, force: true });
@@ -394,6 +449,23 @@ function syntheticConversation(id) {
       },
     },
   };
+}
+
+async function archiveContains(fragment) {
+  const root = await navigator.storage.getDirectory();
+  async function walk(directory, base) {
+    for await (const [name, handle] of directory.entries()) {
+      const relative = base + "/" + name;
+      if (handle.kind === "directory") {
+        if (await walk(handle, relative)) return true;
+      } else if (relative.includes(fragment)) {
+        const file = await handle.getFile();
+        if (file.size > 0) return true;
+      }
+    }
+    return false;
+  }
+  return walk(root, "");
 }
 
 async function hashAuthoritativeArchiveTree() {
