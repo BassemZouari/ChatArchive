@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryArchiveFileSystem } from "../../src/core/filesystem";
+import { hashJson, sha256Hex } from "../../src/core/hash";
 import { prettyJson } from "../../src/core/serialization";
 import type { ConversationInventory, JsonValue } from "../../src/core/types";
 import { ChatGptCaptureEngine } from "../../src/chatgpt/capture-engine";
@@ -58,11 +59,86 @@ describe("journaled ChatGPT capture engine", () => {
     expect(await filesystem.readText("conversations/conversation-1/conversation.md")).toContain("Synthetic response.");
   });
 
+  it("rebuilds semantically inconsistent derived content without refetching raw data", async () => {
+    const filesystem = await fixtureFilesystem();
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "run-1", now: clock() }).run();
+    const base = "conversations/conversation-1/";
+    const projection = JSON.parse((await filesystem.readText(base + "conversation.json"))!);
+    projection.messages[0].parts[0].text = "altered synthetic text";
+    const text = prettyJson(projection);
+    await filesystem.writeTextAtomic(base + "conversation.json", text);
+    const marker = JSON.parse((await filesystem.readText(base + "complete.json"))!);
+    marker.normalizedHash = await sha256Hex(text);
+    await filesystem.writeTextAtomic(base + "complete.json", prettyJson(marker));
+    const transport = fixtureTransport();
+    const result = await new ChatGptCaptureEngine({ transport, filesystem, workspace, runId: "run-2", now: clock() }).run();
+    expect(result.rebuiltCount).toBe(1);
+    expect(transport.request).not.toHaveBeenCalled();
+    expect(await filesystem.readText(base + "conversation.json")).not.toBe(text);
+    expect(filesystem.paths().some(path => path.includes("/recovery/conversation.json-"))).toBe(true);
+  });
+  it("refuses existing evidence with an inconsistent owner before transport", async () => {
+    const filesystem = await fixtureFilesystem();
+    await filesystem.writeTextAtomic("conversations/conversation-1/identity.json", prettyJson({
+      schemaVersion: 1, workspaceFingerprint: workspace.workspaceFingerprint, logicalKey: "wrong", conversationId: "different",
+    }));
+    const transport = fixtureTransport();
+    await expect(new ChatGptCaptureEngine({ transport, filesystem, workspace, runId: "run-1", now: clock() }).run()).rejects.toThrow("identity");
+    expect(transport.request).not.toHaveBeenCalled();
+    expect(await filesystem.readText("conversations/conversation-1/identity.json")).toContain("different");
+  });
+
+  it("does not skip a record with damaged physical asset bytes", async () => {
+    const filesystem = await fixtureFilesystem();
+    const detail = conversationDetail();
+    const encoded = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 1, 2, 3));
+    detail.mapping["user-1"]!.message!.content = {
+      content_type: "multimodal_text", parts: [{ content_type: "image_asset_pointer", asset_pointer: "data:image/png;base64," + encoded }],
+    };
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(detail), filesystem, workspace, runId: "run-1", now: clock() }).run();
+    const path = filesystem.paths().find((item) => item.startsWith("assets/"))!;
+    await filesystem.writeTextAtomic(path, "damaged");
+    const result = await new ChatGptCaptureEngine({ transport: fixtureTransport(detail), filesystem, workspace, runId: "run-2", now: clock() }).run();
+    expect(result.skippedCount).toBe(0);
+    expect(result.partialAssetCount).toBe(1);
+    expect(await filesystem.readText(path)).toBe("damaged");
+  });
+
+  it("refuses corrupted listing revisions instead of accepting a valid detail hash", async () => {
+    const filesystem = await fixtureFilesystem();
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "listing-first", now: clock() }).run();
+    const path = filesystem.paths().find(p => p.includes("/source/listing-"))!;
+    await filesystem.writeTextAtomic(path, "damaged listing");
+    await expect(new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "listing-second", now: clock() }).run()).rejects.toThrow();
+    expect(await filesystem.readText(path)).toBe("damaged listing");
+  });
+  it("does not skip a conversation whose referenced detail is damaged", async () => {
+    const filesystem = await fixtureFilesystem();
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "run-1", now: clock() }).run();
+    const path = filesystem.paths().find((item) => item.includes("/source/detail-"))!;
+    await filesystem.writeTextAtomic(path, "damaged");
+    await expect(new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "run-2", now: clock() }).run()).rejects.toThrow();
+    expect(await filesystem.readText(path)).toBe("damaged");
+  });
+
+  it("rebuilds damaged metadata and retains the previous bytes", async () => {
+    const filesystem = await fixtureFilesystem();
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "run-1", now: clock() }).run();
+    await filesystem.writeTextAtomic("conversations/conversation-1/metadata.json", "damaged");
+    const transport = fixtureTransport();
+    const result = await new ChatGptCaptureEngine({ transport, filesystem, workspace, runId: "run-2", now: clock() }).run();
+    expect(result.rebuiltCount).toBe(1);
+    expect(transport.request).not.toHaveBeenCalled();
+    const recovery = filesystem.paths().find((item) => item.includes("/recovery/metadata.json-"))!;
+    expect(await filesystem.readText(recovery)).toBe("damaged");
+  });
+
   it("refetches when changed inventory listing evidence invalidates the raw marker", async () => {
     const filesystem = await fixtureFilesystem();
     await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "run-1", now: clock() }).run();
     const inventory = JSON.parse((await filesystem.readText("inventory.json"))!) as ConversationInventory;
-    inventory.conversations[0]!.listingHashes = ["changed-listing"];
+    inventory.conversations[0]!.listingRecords = [{ id: "conversation-1", title: "Changed synthetic listing" }];
+    inventory.conversations[0]!.listingHashes = [await hashJson(inventory.conversations[0]!.listingRecords![0]!)];
     await filesystem.writeTextAtomic("inventory.json", prettyJson(inventory));
     const transport = fixtureTransport();
     const result = await new ChatGptCaptureEngine({ transport, filesystem, workspace, runId: "run-2", now: clock() }).run();
@@ -70,7 +146,15 @@ describe("journaled ChatGPT capture engine", () => {
     expect(transport.request).toHaveBeenCalledTimes(1);
   });
 
-  it("publishes content-addressed assets, normalized links, and a global asset index", async () => {
+  it("leaves an existing authoritative asset index untouched until independent audit", async () => {
+    const filesystem = await fixtureFilesystem();
+    const previous = "previous validated index";
+    await filesystem.writeTextAtomic("indexes/assets.jsonl", previous);
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "capture-only", now: clock() }).run();
+    expect(await filesystem.readText("indexes/assets.jsonl")).toBe(previous);
+  });
+
+  it("publishes content-addressed assets, normalized links, and per-conversation asset evidence", async () => {
     const filesystem = await fixtureFilesystem();
     const detail = conversationDetail();
     const encoded = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 1, 2, 3));
@@ -82,16 +166,29 @@ describe("journaled ChatGPT capture engine", () => {
     expect(result.partialAssetCount).toBe(0);
     expect(filesystem.paths().filter((path) => path.startsWith("assets/"))).toHaveLength(1);
     expect(await filesystem.readText("conversations/conversation-1/conversation.md")).toContain("../../assets/");
-    expect(await filesystem.readText("indexes/assets.jsonl")).toContain('"status":"complete"');
+    expect(await filesystem.readText("conversations/conversation-1/assets.json")).toContain('"status": "complete"');
+    expect(await filesystem.readText("indexes/assets.jsonl")).toBeUndefined();
   });
 
+  it("repairs project metadata without treating a matching asset index as sufficient evidence", async () => {
+    const filesystem = await fixtureFilesystem(true);
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "project-first", now: clock() }).run();
+    const path = "projects/project-1/metadata.json";
+    await filesystem.writeTextAtomic(path, "damaged");
+    await new ChatGptCaptureEngine({ transport: fixtureTransport(), filesystem, workspace, runId: "project-repair", now: clock() }).run();
+    expect(await filesystem.readText(path)).not.toBe("damaged");
+    const recovery = filesystem.paths().find(p => p.includes("projects/project-1/source/recovery/metadata.json-"));
+    expect(recovery).toBeDefined();
+    expect(await filesystem.readText(recovery!)).toBe("damaged");
+  });
   it("captures project-level files and skips them after validating their completion marker", async () => {
     const filesystem = await fixtureFilesystem(true);
     const firstTransport = fixtureTransport();
     const first = await new ChatGptCaptureEngine({ transport: firstTransport, filesystem, workspace, runId: "run-projects", now: clock() }).run();
     expect(first).toMatchObject({ projectAssetCount: 1, partialProjectAssetCount: 0, projectAssetStatus: "complete" });
     expect(await filesystem.readText("projects/project-1/assets.json")).toContain('"providerId": "project-file-1"');
-    expect(await filesystem.readText("indexes/assets.jsonl")).toContain('"projectId":"project-1"');
+    expect(await filesystem.readText("projects/project-1/assets.json")).toContain('"projectId": "project-1"');
+    expect(await filesystem.readText("indexes/assets.jsonl")).toBeUndefined();
     expect(firstTransport.request.mock.calls.filter(([operation]) => operation.operation === "asset_open")).toHaveLength(1);
 
     const repeatTransport = fixtureTransport();
@@ -107,7 +204,7 @@ describe("journaled ChatGPT capture engine", () => {
       ...inventory.conversations[0]!,
       logicalKey: `${workspace.workspaceFingerprint}/conversation-2`,
       conversationId: "conversation-2",
-      listingHashes: ["listing-2"],
+      listingHashes: [await hashJson({ id: "conversation-2", title: "Synthetic second" })],
       listingRecords: [{ id: "conversation-2", title: "Synthetic second" }],
     });
     inventory.chains[0]!.itemCount = 2;
@@ -160,7 +257,7 @@ async function fixtureFilesystem(includeProject = false): Promise<MemoryArchiveF
       instructions: "Synthetic instructions",
       createTime: 1,
       updateTime: 2,
-      rawHash: "project-raw-hash",
+      rawHash: "a".repeat(64),
       files: [{
         logicalId: "project-project-1-file-project-file-1-0",
         providerId: "project-file-1",
@@ -177,7 +274,7 @@ async function fixtureFilesystem(includeProject = false): Promise<MemoryArchiveF
       createTime: 1,
       updateTime: 2,
       memberships: [{ scope: "main" }],
-      listingHashes: ["listing-1"],
+      listingHashes: [await hashJson({ id: "conversation-1", title: "Synthetic" })],
       listingRecords: [{ id: "conversation-1", title: "Synthetic" }],
     }],
   };

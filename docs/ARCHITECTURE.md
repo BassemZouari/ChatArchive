@@ -18,7 +18,7 @@ Inventory is authoritative for the current expected set. Main and archived histo
 
 Conversation capture reconciles batches of at most ten IDs. Missing, duplicate, malformed, or suspicious graphs fall back to individual detail retrieval; share-only records use the share adapter. Raw listing, batch, and detail revisions are content-addressed before a raw completion marker is written.
 
-Normalization retains every node/message and provider extension. Deterministic normalized JSON, selected-first branch-aware Markdown, assets, and metadata are written before the final completion marker. A rerun verifies hashes before skipping; damaged derived files rebuild from valid raw bytes without a detail request.
+Normalization retains every node/message and provider extension. Deterministic normalized JSON, selected-first branch-aware Markdown, assets, and metadata are written before the final completion marker. A rerun verifies referenced evidence and reconstructs derived semantics before skipping; damaged derived files rebuild from valid raw bytes without a detail request, preserving superseded bytes. Damaged immutable revisions fail explicitly.
 
 ## Asset model
 
@@ -34,7 +34,7 @@ The audit compares the current inventory, completion-marker, and normalized sets
 - `indexes/conversations.jsonl` and `indexes/assets.jsonl`;
 - `archive.json`, containing schema/version/scope/run/index identities without a raw workspace ID.
 
-A previously completed conversation absent from the latest provider inventory remains in the import index with `absentFromCurrentInventory: true`. The exporter never deletes local archival evidence automatically.
+A previously completed conversation absent from the latest provider inventory remains in the import index with `absentFromCurrentInventory: true` only when independently reconciled historical inventory evidence and conversation evidence establish its provenance. Capture publishes per-record evidence; independent audit publishes the global conversation and verified physical-asset indexes. The exporter never deletes local archival evidence automatically.
 
 ## Archive layout
 

@@ -1,3 +1,5 @@
+import { filesystemEvidence, validateAccountEvidence } from "./auxiliary-validation";
+import { preserveAndWrite } from "../core/recovery";
 import type { ArchiveFileSystem } from "../core/filesystem";
 import { sha256Hex } from "../core/hash";
 import { parseJson, prettyJson } from "../core/serialization";
@@ -56,7 +58,7 @@ export class AccountArtifactCapture {
       status: artifacts.some((artifact) => artifact.status === "failed") ? "partial" : "complete",
       artifacts,
     };
-    await this.options.filesystem.writeTextAtomic("source/account/artifacts-complete.json", prettyJson(manifest));
+    await preserveAndWrite(this.options.filesystem, "source/account/artifacts-complete.json", prettyJson(manifest));
     return manifest;
   }
 
@@ -65,23 +67,16 @@ export class AccountArtifactCapture {
     const hash = await sha256Hex(content);
     const revisionPath = `source/account/${filename}-${hash}.json`;
     const currentPath = `source/account/${filename}.json`;
-    if (!await this.options.filesystem.exists(revisionPath)) await this.options.filesystem.writeTextAtomic(revisionPath, content);
-    await this.options.filesystem.writeTextAtomic(currentPath, content);
+    const existing = await this.options.filesystem.readBytes(revisionPath);
+    if (existing !== undefined && await sha256Hex(existing) !== hash) throw new Error("Existing account revision hash mismatch.");
+    if (existing === undefined) await this.options.filesystem.writeTextAtomic(revisionPath, content);
+    await preserveAndWrite(this.options.filesystem, currentPath, content);
     return { kind, status: "complete" as const, hash, currentPath, revisionPath };
   }
 
   private async validManifest(): Promise<AccountArtifactManifest | undefined> {
-    const manifest = parseJson<AccountArtifactManifest>(await this.options.filesystem.readText("source/account/artifacts-complete.json"));
-    if (!manifest || manifest.schemaVersion !== 1 || manifest.provider !== "chatgpt-web" || manifest.workspaceFingerprint !== this.options.workspace.workspaceFingerprint) return undefined;
-    for (const artifact of manifest.artifacts) {
-      if (artifact.status !== "complete") continue;
-      if (!artifact.hash || !artifact.currentPath || !artifact.revisionPath) return undefined;
-      for (const path of [artifact.currentPath, artifact.revisionPath]) {
-        const content = await this.options.filesystem.readText(path);
-        if (content === undefined || await sha256Hex(content) !== artifact.hash) return undefined;
-      }
-    }
-    return manifest;
+    if (!await validateAccountEvidence(filesystemEvidence(this.options.filesystem), this.options.workspace.workspaceFingerprint)) return undefined;
+    return parseJson<AccountArtifactManifest>(await this.options.filesystem.readText("source/account/artifacts-complete.json"));
   }
 }
 

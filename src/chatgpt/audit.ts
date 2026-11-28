@@ -1,4 +1,12 @@
+import { validateRawConversationEvidence } from "./raw-evidence";
+import { preserveAndWrite } from "../core/recovery";
+import { hasHistoricalRow, verifiedHistoricalRows, verifyInventoryEvidence } from "./inventory-evidence";
+import { validateDerivedViews, validateConversationProjection } from "./projection-validation";
 import type { ConversationCompletionMarker } from "./capture-engine";
+import { safeProjectId, validateAccountEvidence, validateProjectEvidence, type AuxiliaryEvidenceReader } from "./auxiliary-validation";
+import { NORMALIZER_VERSION } from "./normalize";
+import { graphFindings } from "./capture";
+import { parseConversationDetail } from "./envelopes";
 import type { RawCompletionMarker } from "../core/capture-store";
 import type { ArchiveFileSystem } from "../core/filesystem";
 import { sha256Hex } from "../core/hash";
@@ -10,6 +18,7 @@ import type {
   AssetRecord,
   ConversationAssetIndex,
   ConversationInventory,
+  InventoryConversation,
   NormalizedConversation,
   ProjectAssetIndex,
 } from "../core/types";
@@ -54,18 +63,29 @@ export async function auditArchive(options: {
   if (!inventory || inventory.schemaVersion !== 1 || inventory.provider !== "chatgpt-web" || !inventory.complete) {
     throw new Error("A complete ChatGPT inventory is required for archive audit.");
   }
+  if (!Array.isArray(inventory.conversations) || !Array.isArray(inventory.chains) ||
+      inventory.conversations.some(row => !row || typeof row.conversationId !== "string" ||
+        row.logicalKey !== inventory.workspaceFingerprint + "/" + row.conversationId) ||
+      new Set(inventory.conversations.map(row => row.conversationId)).size !== inventory.conversations.length)
+    throw new Error("Invalid or conflicting archive inventory identities.");
   const findings: ArchiveAuditFinding[] = [];
+  const inventoryVerified = await verifyInventoryEvidence(inventory, path => filesystem.readText(path));
+  if (!inventoryVerified) findings.push(error("INVENTORY_EVIDENCE_UNVERIFIED", "Current inventory page evidence is incomplete or inconsistent."));
   const allPaths = await filesystem.listPaths();
+  const historical = await verifiedHistoricalRows(inventory.workspaceFingerprint, allPaths, path => filesystem.readText(path));
   const completionPaths = allPaths.filter((path) => /^conversations\/[^/]+\/complete\.json$/.test(path));
   const expectedIds = inventory.conversations.map((item) => item.conversationId).sort();
-  const expectedPathById = new Map(inventory.conversations.map((item) => [item.conversationId, `${conversationBasePath(item.conversationId)}/complete.json`]));
+  const expectedPaths = new Set(inventory.conversations.map(item => conversationBasePath(item.conversationId) + "/complete.json"));
   const completionIds: string[] = [];
   const normalizedIds: string[] = [];
+  const assetRows: Array<Record<string, unknown>> = [];
   const conversationRows: Array<Record<string, unknown>> = [];
+  let validatedRetainedCount = 0;
   let partialAssetReferenceCount = 0;
   let logicalAssetReferenceCount = 0;
 
   for (const conversation of inventory.conversations) {
+    const findingStart = findings.length;
     const base = conversationBasePath(conversation.conversationId);
     const markerPath = `${base}/complete.json`;
     const marker = parseJson<ConversationCompletionMarker>(await filesystem.readText(markerPath));
@@ -73,7 +93,6 @@ export async function auditArchive(options: {
       findings.push(error("CONVERSATION_COMPLETION_MISSING", "Expected conversation has no readable completion marker.", markerPath));
       continue;
     }
-    completionIds.push(conversation.conversationId);
     const rawMarkerPath = `${base}/raw-complete.json`;
     const normalizedPath = `${base}/conversation.json`;
     const markdownPath = `${base}/conversation.md`;
@@ -92,37 +111,58 @@ export async function auditArchive(options: {
     await verifyTextHash(normalizedText, marker.normalizedHash, normalizedPath, findings);
     await verifyTextHash(markdownText, marker.markdownHash, markdownPath, findings);
     await verifyTextHash(assetsText, marker.assetsHash, assetsPath, findings);
-    if (normalizedText !== undefined) normalizedIds.push(conversation.conversationId);
+    await verifyMetadata(filesystem, base, marker, findings);
 
     const rawMarker = parseJson<RawCompletionMarker>(rawMarkerText);
     const normalized = parseJson<NormalizedConversation>(normalizedText);
     if (!rawMarker || !isNormalizedConversation(normalized)) {
       findings.push(error("CONVERSATION_DERIVED_INVALID", "Raw completion or normalized conversation JSON is invalid.", base));
     } else {
-      await verifyRawGraph(filesystem, rawMarker, normalized, findings);
-      conversationRows.push({
-        logicalKey: conversation.logicalKey,
-        conversationId: conversation.conversationId,
-        title: normalized.title,
-        createTime: normalized.createTime,
-        updateTime: normalized.updateTime,
-        memberships: normalized.memberships,
-        normalizedPath,
-        rawPath: rawMarker.detailPath,
-        normalizedHash: marker.normalizedHash,
-        assetStatus: marker.assetStatus,
-      });
+      await verifyRawGraph(filesystem, base, marker, rawMarker, normalized, findings, conversation);
+      if (inventoryVerified && !findings.slice(findingStart).some(isConversationError)) {
+        completionIds.push(conversation.conversationId);
+        normalizedIds.push(conversation.conversationId);
+        conversationRows.push({
+          logicalKey: conversation.logicalKey,
+          conversationId: conversation.conversationId,
+          title: normalized.title,
+          createTime: normalized.createTime,
+          updateTime: normalized.updateTime,
+          memberships: normalized.memberships,
+          normalizedPath,
+          rawPath: rawMarker.detailPath,
+          normalizedHash: marker.normalizedHash,
+          assetStatus: marker.assetStatus,
+        });
+      }
     }
     const assets = parseJson<ConversationAssetIndex>(assetsText);
     if (!assets || !Array.isArray(assets.assets)) findings.push(error("ASSET_INDEX_INVALID", "Conversation asset index is invalid.", assetsPath));
     else {
       logicalAssetReferenceCount += assets.assets.length;
-      partialAssetReferenceCount += assets.assets.filter((asset) => asset.status === "failed").length;
-      await verifyAssets(filesystem, assets.assets, findings);
+      partialAssetReferenceCount += assets.assets.filter((asset) => asset?.status === "failed").length;
+      const verified = await verifyAssets(filesystem, assets.assets, findings);
+      if (completionIds.includes(conversation.conversationId)) {
+        for (const asset of verified) assetRows.push({ ...asset, logicalKey: conversation.logicalKey, conversationId: conversation.conversationId });
+      }
     }
   }
 
+  const auxiliaryReader: AuxiliaryEvidenceReader = {
+    text: path => filesystem.readText(path),
+    matches: async (path, digest, bytes) => {
+      const actual = await hashAndSize(filesystem, path).catch(() => null);
+      return !!actual && actual.sha256 === digest && (bytes === undefined || actual.byteSize === bytes);
+    },
+  };
+  if (allPaths.some(path => path.startsWith("source/account/")) &&
+      !await validateAccountEvidence(auxiliaryReader, inventory.workspaceFingerprint))
+    findings.push(error("ACCOUNT_EVIDENCE_UNVERIFIED", "Account artifact evidence is incomplete or inconsistent."));
   for (const project of inventory.projects ?? []) {
+    const projectVerified = await validateProjectEvidence(auxiliaryReader, project);
+    if (!projectVerified)
+      findings.push(error("PROJECT_ASSET_EVIDENCE_UNVERIFIED", "Project evidence is incomplete or inconsistent."));
+    if (!project || !safeProjectId(project.projectId)) continue;
     const path = `projects/${project.projectId}/assets.json`;
     const index = parseJson<ProjectAssetIndex>(await filesystem.readText(path));
     if (!index || !Array.isArray(index.assets)) {
@@ -130,18 +170,30 @@ export async function auditArchive(options: {
       continue;
     }
     logicalAssetReferenceCount += index.assets.length;
-    partialAssetReferenceCount += index.assets.filter((asset) => asset.status === "failed").length;
-    await verifyAssets(filesystem, index.assets, findings);
+    partialAssetReferenceCount += index.assets.filter((asset) => asset?.status === "failed").length;
+    const verified = await verifyAssets(filesystem, index.assets, findings);
+    if (inventoryVerified && projectVerified) for (const asset of verified)
+      assetRows.push({ ...asset, logicalKey: inventory.workspaceFingerprint + "/project/" + project.projectId, projectId: project.projectId });
   }
 
+  const retainedIds = new Set<string>();
   for (const path of completionPaths) {
-    if (![...expectedPathById.values()].includes(path)) {
+    if (!expectedPaths.has(path)) {
+      const findingStart = findings.length;
       const marker = parseJson<ConversationCompletionMarker>(await filesystem.readText(path));
       if (!marker?.conversationId) {
         findings.push(error("RETAINED_COMPLETION_INVALID", "Retained completion marker is not readable.", path));
         continue;
       }
       const base = path.replace(/\/complete\.json$/, "");
+      if (marker.schemaVersion !== 1 || marker.provider !== "chatgpt-web" ||
+          marker.workspaceFingerprint !== inventory.workspaceFingerprint || marker.logicalKey !== inventory.workspaceFingerprint + "/" + marker.conversationId ||
+          !/^[A-Za-z0-9_-]{1,256}$/.test(marker.conversationId) || conversationBasePath(marker.conversationId) !== base ||
+          expectedIds.includes(marker.conversationId) || retainedIds.has(marker.conversationId)) {
+        findings.push(error("RETAINED_COMPLETION_INVALID", "Retained conversation identity is outside the archive scope.", path));
+        continue;
+      }
+      retainedIds.add(marker.conversationId);
       const normalizedPath = `${base}/conversation.json`;
       const rawMarkerPath = `${base}/raw-complete.json`;
       const normalizedText = await filesystem.readText(normalizedPath);
@@ -150,31 +202,42 @@ export async function auditArchive(options: {
       await verifyTextHash(rawMarkerText, marker.rawMarkerHash, rawMarkerPath, findings);
       await verifyTextHash(normalizedText, marker.normalizedHash, normalizedPath, findings);
       await verifyTextHash(assetsText, marker.assetsHash, `${base}/assets.json`, findings);
+      await verifyTextHash(await filesystem.readText(base + "/conversation.md"), marker.markdownHash, base + "/conversation.md", findings);
+      await verifyMetadata(filesystem, base, marker, findings);
       const normalized = parseJson<NormalizedConversation>(normalizedText);
       const rawMarker = parseJson<RawCompletionMarker>(rawMarkerText);
       if (!isNormalizedConversation(normalized) || !rawMarker) {
         findings.push(error("RETAINED_CONVERSATION_INVALID", "Retained conversation raw or normalized record is invalid.", base));
         continue;
       }
-      await verifyRawGraph(filesystem, rawMarker, normalized, findings);
-      conversationRows.push({
-        logicalKey: marker.logicalKey,
-        conversationId: marker.conversationId,
-        title: normalized.title,
-        createTime: normalized.createTime,
-        updateTime: normalized.updateTime,
-        memberships: normalized.memberships,
-        normalizedPath,
-        rawPath: rawMarker.detailPath,
-        normalizedHash: marker.normalizedHash,
-        assetStatus: marker.assetStatus,
-        absentFromCurrentInventory: true,
-      });
+      const retained = inventory.absentConversations?.find(row => row.logicalKey === marker.logicalKey);
+      if (!retained || !hasHistoricalRow(retained, historical))
+        findings.push(error("RETAINED_PROVENANCE_UNVERIFIED", "Retained conversation lacks verified historical inventory evidence.", base));
+      await verifyRawGraph(filesystem, base, marker, rawMarker, normalized, findings, retained);
+      const retainedVerified = !findings.slice(findingStart).some(isConversationError);
+      if (retainedVerified) {
+        validatedRetainedCount++;
+        conversationRows.push({
+          logicalKey: marker.logicalKey,
+          conversationId: marker.conversationId,
+          title: normalized.title,
+          createTime: normalized.createTime,
+          updateTime: normalized.updateTime,
+          memberships: normalized.memberships,
+          normalizedPath,
+          rawPath: rawMarker.detailPath,
+          normalizedHash: marker.normalizedHash,
+          assetStatus: marker.assetStatus,
+          absentFromCurrentInventory: true,
+        });
+      }
       const assets = parseJson<ConversationAssetIndex>(assetsText);
       if (assets && Array.isArray(assets.assets)) {
         logicalAssetReferenceCount += assets.assets.length;
-        partialAssetReferenceCount += assets.assets.filter((asset) => asset.status === "failed").length;
-        await verifyAssets(filesystem, assets.assets, findings);
+        partialAssetReferenceCount += assets.assets.filter((asset) => asset?.status === "failed").length;
+        const verified = await verifyAssets(filesystem, assets.assets, findings);
+        if (retainedVerified) for (const asset of verified)
+          assetRows.push({ ...asset, logicalKey: marker.logicalKey, conversationId: marker.conversationId });
       }
     }
   }
@@ -184,8 +247,10 @@ export async function auditArchive(options: {
 
   conversationRows.sort((left, right) => String(left.logicalKey).localeCompare(String(right.logicalKey)));
   const conversationsIndexText = jsonl(conversationRows);
-  await filesystem.writeTextAtomic("indexes/conversations.jsonl", conversationsIndexText);
-  const assetsIndexText = await filesystem.readText("indexes/assets.jsonl") ?? "";
+  await preserveAndWrite(filesystem, "indexes/conversations.jsonl", conversationsIndexText);
+  assetRows.sort((a,b) => (String(a.logicalKey) + "\0" + String(a.logicalId)).localeCompare(String(b.logicalKey) + "\0" + String(b.logicalId)));
+  const assetsIndexText = jsonl(assetRows);
+  await preserveAndWrite(filesystem, "indexes/assets.jsonl", assetsIndexText);
   const measuredPaths = await filesystem.listPaths();
   const physicalAssetPaths = measuredPaths.filter((path) => path.startsWith("assets/"));
   let archiveBytes = 0;
@@ -201,7 +266,7 @@ export async function auditArchive(options: {
   if (!sameSet(expectedSet, completionSet)) findings.push(error("COMPLETION_SET_MISMATCH", "Inventory and completion-marker sets differ."));
   if (!sameSet(expectedSet, normalizedSet)) findings.push(error("NORMALIZED_SET_MISMATCH", "Inventory and normalized-conversation sets differ."));
 
-  const conversationErrors = findings.filter((finding) => finding.severity === "error" && !finding.code.startsWith("ASSET_") && !finding.code.startsWith("PROJECT_ASSET_"));
+  const conversationErrors = findings.filter(isConversationError);
   const terminalState = conversationErrors.length > 0
     ? "incomplete" as const
     : partialAssetReferenceCount > 0 || findings.some((finding) => finding.severity === "error")
@@ -215,7 +280,7 @@ export async function auditArchive(options: {
     terminalState,
     expectedConversationCount: expectedSet.length,
     completeConversationCount: completionSet.length,
-    extraRetainedConversationCount: Math.max(0, completionPaths.length - completionSet.length),
+    extraRetainedConversationCount: validatedRetainedCount,
     projectCount: inventory.projects?.length ?? 0,
     logicalAssetReferenceCount,
     physicalAssetCount: physicalAssetPaths.length,
@@ -255,38 +320,110 @@ export async function auditArchive(options: {
 
 async function verifyRawGraph(
   filesystem: ArchiveFileSystem,
+  base: string,
+  marker: ConversationCompletionMarker,
   rawMarker: RawCompletionMarker,
   normalized: NormalizedConversation,
   findings: ArchiveAuditFinding[],
+  inventoryRow: InventoryConversation | undefined,
 ): Promise<void> {
-  const rawText = await filesystem.readText(rawMarker.detailPath);
-  if (rawText === undefined || await sha256Hex(rawText) !== rawMarker.detailHash) {
+  if (rawMarker.schemaVersion !== 1 || rawMarker.provider !== "chatgpt-web"
+    || rawMarker.conversationId !== marker.conversationId || rawMarker.logicalKey !== marker.logicalKey
+    || rawMarker.workspaceFingerprint !== marker.workspaceFingerprint || rawMarker.detailHash !== marker.detailHash
+    || normalized.conversationId !== marker.conversationId || normalized.logicalKey !== marker.logicalKey
+    || normalized.workspaceFingerprint !== marker.workspaceFingerprint
+    || !/^[a-f0-9]{64}$/.test(rawMarker.detailHash)
+    || rawMarker.detailPath !== base + "/source/detail-" + rawMarker.detailHash + ".json") {
+    findings.push(error("RAW_GRAPH_IDENTITY_INVALID", "Referenced identity or path is inconsistent.", base));
+    return;
+  }
+  if (rawMarker.batchHash !== null || rawMarker.batchPath !== null) {
+    if (typeof rawMarker.batchHash !== "string" || !/^[a-f0-9]{64}$/.test(rawMarker.batchHash)
+      || rawMarker.batchPath !== base + "/source/batch-" + rawMarker.batchHash + ".json") {
+      findings.push(error("RAW_BATCH_REFERENCE_INVALID", "Batch reference is invalid.", base));
+    } else {
+      const bytes = await filesystem.readBytes(rawMarker.batchPath);
+      if (bytes === undefined || await sha256Hex(bytes) !== rawMarker.batchHash) findings.push(error("RAW_BATCH_HASH_MISMATCH", "Referenced batch evidence is missing or damaged.", rawMarker.batchPath));
+    }
+  }
+  const rawBytes = await filesystem.readBytes(rawMarker.detailPath);
+  if (rawBytes === undefined || await sha256Hex(rawBytes) !== rawMarker.detailHash) {
     findings.push(error("RAW_DETAIL_HASH_MISMATCH", "Raw conversation detail is missing or does not match its marker.", rawMarker.detailPath));
     return;
   }
-  const raw = parseJson<{ mapping?: Record<string, { message?: { id?: string } | null }> }>(rawText);
-  if (!raw?.mapping || typeof raw.mapping !== "object") {
-    findings.push(error("RAW_GRAPH_INVALID", "Raw detail has no readable mapping.", rawMarker.detailPath));
+  let raw: ReturnType<typeof parseConversationDetail>;
+  try {
+    raw = parseConversationDetail(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBytes)));
+  } catch {
+    findings.push(error("RAW_GRAPH_INVALID", "Raw detail has no valid graph.", rawMarker.detailPath));
     return;
   }
+  const sharedAlias = rawMarker.retrievalSource === "shared" && normalized.memberships.some(m => m?.scope === "shared" && typeof m.shareId === "string" && marker.conversationId === "share_" + m.shareId);
+  if (!sharedAlias && (raw.id ?? raw.conversation_id) !== marker.conversationId) findings.push(error("RAW_GRAPH_IDENTITY_INVALID", "Raw identity differs from completion identity.", base));
+  if (graphFindings(raw).length) findings.push(error("RAW_GRAPH_INVALID", "Raw graph invariants are not satisfied.", rawMarker.detailPath));
+  if (normalized.currentNodeId !== raw.current_node || normalized.nodes.some((node) => {
+    if (!node || typeof node.id !== "string") return true;
+    const original = raw.mapping[node.id];
+    return !original || node.parentId !== original.parent || node.messageId !== (original.message?.id ?? null)
+      || !Array.isArray(node.childIds) || !sameSet([...node.childIds].sort(), [...original.children].sort());
+  })) findings.push(error("GRAPH_RELATIONSHIP_MISMATCH", "Raw and normalized graph relationships differ.", rawMarker.detailPath));
   const rawNodeIds = Object.keys(raw.mapping).sort();
-  const normalizedNodeIds = normalized.nodes.map((node) => node.id).sort();
+  const normalizedNodeIds = normalized.nodes.map((node) => node?.id ?? "").sort();
   if (!sameSet(rawNodeIds, normalizedNodeIds)) findings.push(error("GRAPH_NODE_SET_MISMATCH", "Raw and normalized graph-node sets differ.", rawMarker.detailPath));
+  const selected = new Set<string>();
+  let nodeId = raw.current_node;
+  while (nodeId !== null && raw.mapping[nodeId] && !selected.has(nodeId)) {
+    selected.add(nodeId);
+    nodeId = raw.mapping[nodeId]!.parent;
+  }
+  if (normalized.messages.some(message => {
+    if (!message || typeof message.nodeId !== "string") return true;
+    const node = raw.mapping[message.nodeId];
+    return !node?.message || node.message.id !== message.id
+      || node.parent !== message.parentId || !Array.isArray(message.childIds)
+      || !sameSet([...node.children].sort(), [...message.childIds].sort())
+      || message.selected !== selected.has(message.nodeId)
+      || message.createTime !== (node.message.create_time ?? null)
+      || message.updateTime !== (node.message.update_time ?? null);
+  })) findings.push(error("GRAPH_MESSAGE_RELATIONSHIP_MISMATCH", "Raw and normalized message relationships or timestamps differ.", rawMarker.detailPath));
   const rawMessageIds = Object.values(raw.mapping).flatMap((node) => typeof node?.message?.id === "string" ? [node.message.id] : []).sort();
-  const normalizedMessageIds = normalized.messages.map((message) => message.id).sort();
+  const normalizedMessageIds = normalized.messages.map((message) => message?.id ?? "").sort();
   if (!sameSet(rawMessageIds, normalizedMessageIds)) findings.push(error("GRAPH_MESSAGE_SET_MISMATCH", "Raw and normalized message sets differ.", rawMarker.detailPath));
+  if (!inventoryRow || !await validateRawConversationEvidence(path => filesystem.readText(path), base, inventoryRow, rawMarker, marker.workspaceFingerprint))
+    findings.push(error("RAW_PROVENANCE_UNVERIFIED", "Raw conversation listing or batch evidence does not reconcile.", base));
+  if (!inventoryRow || !validateConversationProjection(raw, inventoryRow, marker.workspaceFingerprint,
+      normalized, parseJson(await filesystem.readText(base + "/assets.json")), marker.assetStatus))
+    findings.push(error("PROJECTION_UNVERIFIED", "Normalized projection cannot be reconciled with source evidence.", base));
+  if (marker.normalizerVersion !== NORMALIZER_VERSION || !inventoryRow || !validateDerivedViews(inventoryRow, normalized, rawMarker.detailHash, marker.normalizerVersion,
+      await filesystem.readText(base + "/metadata.json"), await filesystem.readText(base + "/conversation.md")))
+    findings.push(error("DERIVED_VIEW_UNVERIFIED", "Metadata or Markdown disagrees with source projection.", base));
 }
 
-async function verifyAssets(filesystem: ArchiveFileSystem, assets: AssetRecord[], findings: ArchiveAuditFinding[]): Promise<void> {
+async function verifyMetadata(filesystem: ArchiveFileSystem, base: string, marker: ConversationCompletionMarker, findings: ArchiveAuditFinding[]): Promise<void> {
+  if (typeof marker.metadataHash !== "string") {
+    findings.push(error("METADATA_UNVERIFIED", "Legacy metadata has no verified digest; rebuild or explicitly migrate.", base));
+    return;
+  }
+  const path = base + "/metadata.json";
+  const bytes = await filesystem.readBytes(path);
+  if (bytes === undefined || await sha256Hex(bytes) !== marker.metadataHash) findings.push(error("DERIVED_HASH_MISMATCH", "Required archive metadata is missing or damaged.", path));
+}
+
+async function verifyAssets(filesystem: ArchiveFileSystem, assets: AssetRecord[], findings: ArchiveAuditFinding[]): Promise<AssetRecord[]> {
+  const verified: AssetRecord[] = [];
   for (const asset of assets) {
+    if (!asset || typeof asset !== "object") {
+      findings.push(error("ASSET_RECORD_INVALID", "Malformed asset record."));
+      continue;
+    }
     if (asset.status === "failed") continue;
     if (asset.status === "not_requested") continue;
-    if (asset.status !== "complete" || !asset.relativePath || !asset.sha256 || asset.byteSize === null) {
+    if (asset.status !== "complete" || typeof asset.relativePath !== "string" || typeof asset.sha256 !== "string" || !Number.isSafeInteger(asset.byteSize) || Number(asset.byteSize) <= 0) {
       findings.push(error("ASSET_RECORD_INCOMPLETE", "Completed asset record lacks a path, hash, or byte size."));
       continue;
     }
     const path = asset.relativePath.replace(/^\.\.\/\.\.\//, "");
-    if (!path.startsWith("assets/")) {
+    if (!/^assets\/[a-f0-9]{64}\.[a-z0-9]+$/.test(path) || !path.startsWith("assets/" + asset.sha256 + ".")) {
       findings.push(error("ASSET_PATH_INVALID", "Asset path does not resolve inside the archive asset store."));
       continue;
     }
@@ -295,8 +432,9 @@ async function verifyAssets(filesystem: ArchiveFileSystem, assets: AssetRecord[]
       findings.push(error("ASSET_HASH_MISMATCH", "Asset bytes do not match the logical reference.", path));
     } else if (actual.byteSize === 0) {
       findings.push(error("ASSET_ZERO_BYTES", "Downloaded asset is empty.", path));
-    }
+    } else verified.push(asset);
   }
+  return verified;
 }
 
 async function verifyTextHash(value: string | undefined, expected: string, path: string, findings: ArchiveAuditFinding[]): Promise<void> {
@@ -317,6 +455,10 @@ async function byteSize(filesystem: ArchiveFileSystem, path: string): Promise<nu
   let size = 0;
   for await (const chunk of filesystem.readByteChunks(path)) size += chunk.byteLength;
   return size;
+}
+
+function isConversationError(finding: ArchiveAuditFinding): boolean {
+  return finding.severity === "error" && !finding.code.startsWith("ASSET_") && !finding.code.startsWith("PROJECT_ASSET_");
 }
 
 function error(code: string, message: string, path?: string): ArchiveAuditFinding {

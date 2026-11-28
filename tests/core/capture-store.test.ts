@@ -29,6 +29,20 @@ describe("append-preserving capture store", () => {
     await expect(store.transition(conversation, "capturing", { attempt: 2, correlationId: "invalid" })).rejects.toThrow("Invalid capture transition");
   });
 
+  it("keeps distinct case variants on repeated runs and refuses ambiguous legacy evidence", async () => {
+    const filesystem = new MemoryArchiveFileSystem();
+    const fingerprint = "a".repeat(32);
+    const store = new CaptureStore(filesystem, "run-1", fingerprint);
+    const identities = ["Case", "case"].map((id) => ({ ...conversation, conversationId: id, logicalKey: fingerprint + "/" + id }));
+    await store.prepareConversationPaths(identities);
+    await store.prepareConversationPaths(identities);
+    expect(filesystem.paths().filter((path) => path.endsWith("/identity.json"))).toHaveLength(2);
+    const old = new MemoryArchiveFileSystem();
+    await old.writeTextAtomic("conversations/Case/conversation.json", "unverified legacy");
+    await expect(new CaptureStore(old, "run-1", fingerprint).prepareConversationPaths(identities)).rejects.toThrow();
+    expect(old.paths()).toEqual(["conversations/Case/conversation.json"]);
+  });
+
   it("deduplicates identical raw revisions by hash and retains changed revisions", async () => {
     const filesystem = new MemoryArchiveFileSystem();
     const store = new CaptureStore(filesystem, "run-1", "a".repeat(32));

@@ -32,6 +32,19 @@ describe("auxiliary account artifacts", () => {
     expect(transport.request).toHaveBeenCalledTimes(8);
   });
 
+  it("retries partial manifests and preserves previous evidence", async () => {
+    const filesystem = new MemoryArchiveFileSystem();
+    const partial = await new AccountArtifactCapture({ transport: artifactTransport("custom_instructions"), filesystem, workspace }).capture();
+    const old = await filesystem.readText("source/account/artifacts-complete.json");
+    expect(partial.status).toBe("partial");
+    const transport = artifactTransport();
+    const result = await new AccountArtifactCapture({ transport, filesystem, workspace }).capture();
+    expect(result.status).toBe("complete");
+    expect(transport.request).toHaveBeenCalledTimes(4);
+    const recovery = filesystem.paths().find(p => p.includes("/recovery/artifacts-complete.json-"));
+    expect(recovery).toBeDefined();
+    expect(await filesystem.readText(recovery!)).toBe(old);
+  });
   it("reports auxiliary failures as partial without hiding successful artifacts", async () => {
     const filesystem = new MemoryArchiveFileSystem();
     const transport = artifactTransport("custom_instructions");
