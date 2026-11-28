@@ -37,6 +37,54 @@ describe("cooperative provider request control", () => {
     expect(inner.request).not.toHaveBeenCalled();
   });
 
+  it("lets an in-flight request finish but keeps queued work paused", async () => {
+    const inner = transport();
+    let started!: () => void;
+    let finish!: (value: ApiSuccessResponse) => void;
+    const arrived = new Promise<void>((resolve) => { started = resolve; });
+    inner.request.mockImplementationOnce(() => {
+      started();
+      return new Promise<ApiSuccessResponse>((resolve) => { finish = resolve; });
+    });
+    const controlled = new ControlledTransport(inner, { delayMs: 0, maxConcurrency: 1 });
+    const op = { operation: "session_probe", parameters: {} } as const;
+    const first = controlled.request(op, null);
+    await arrived;
+    const second = controlled.request(op, null);
+    controlled.pause();
+    finish(response);
+    await expect(first).resolves.toEqual(response);
+    expect(inner.request).toHaveBeenCalledTimes(1);
+    expect(controlled.getState()).toBe("paused");
+    controlled.resume();
+    await expect(second).resolves.toEqual(response);
+    expect(inner.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels queued work while an already-started request finishes", async () => {
+    const inner = transport();
+    let started!: () => void;
+    let finish!: (value: ApiSuccessResponse) => void;
+    const arrived = new Promise<void>((resolve) => { started = resolve; });
+    inner.request.mockImplementationOnce(() => {
+      started();
+      return new Promise<ApiSuccessResponse>((resolve) => { finish = resolve; });
+    });
+    const controlled = new ControlledTransport(inner, { delayMs: 0, maxConcurrency: 1 });
+    const op = { operation: "session_probe", parameters: {} } as const;
+    const first = controlled.request(op, null);
+    await arrived;
+    const second = controlled.request(op, null);
+    const rejected = expect(second).rejects.toMatchObject({ code: "RUN_CANCELLED" });
+    controlled.cancel();
+    controlled.resume();
+    await rejected;
+    finish(response);
+    await expect(first).resolves.toEqual(response);
+    expect(inner.request).toHaveBeenCalledTimes(1);
+    expect(controlled.getState()).toBe("cancelled");
+  });
+
   it("enforces the configured delay between completed requests", async () => {
     let now = 1_000;
     const sleep = vi.fn(async (milliseconds: number) => { now += milliseconds; });
