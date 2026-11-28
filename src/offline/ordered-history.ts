@@ -9,7 +9,7 @@ import { parseSourceTimestamp } from "../chatgpt/timestamp";
 import { sha256Hex, utf8ByteLength } from "../core/hash";
 import { isJsonObject, stableStringify } from "../core/json";
 import { toJsonValue } from "../core/serialization";
-import { strictJson } from "./importer";
+import { strictJson } from "../core/strict-json";
 
 type Scope = { workspaceFingerprint: string; conversationId: string };
 export type PageObservation = Scope & { before: string | null; bodyText: string };

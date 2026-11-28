@@ -1,3 +1,4 @@
+import { JSON_LIMITS } from "../core/strict-json";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, opendir } from "node:fs/promises";
@@ -9,8 +10,8 @@ import { openPromise } from "yauzl";
 
 export const LIMITS = {
   fileBytes: 128 * 1024 * 1024, sourceBytes: 1024 * 1024 * 1024,
-  entries: 100_000, files: 1000, records: 100_000, depth: 128,
-  jsonTokens: 2_000_000, recordBytes: 16 * 1024 * 1024, projectionBytes: 2 * 1024 * 1024 * 1024,
+  entries: 100_000, files: 1000, ...JSON_LIMITS,
+  recordBytes: 16 * 1024 * 1024, projectionBytes: 2 * 1024 * 1024 * 1024,
 };
 export interface SourceFile { name: string; bytes: number; sha256: string }
 export interface SourceSelection { files: SourceFile[]; warnings: string[] }

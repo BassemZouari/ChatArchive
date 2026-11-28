@@ -1,3 +1,4 @@
+import { queryOrdered } from "./ordered-query";
 import { HELP, QUERY_COMMANDS, runQuery, safeUsageMessage } from "./commands";
 import { OFFLINE_VERSION } from "./version";
 import { inspectLegacy, migrateLegacy, verifyLegacy } from "./legacy-migration";
@@ -9,6 +10,13 @@ try {
     console.log(HELP);
   } else if (command === "--version") {
     console.log(OFFLINE_VERSION);
+  } else if (command === "search-ordered" || command === "inspect-ordered") {
+    if (!input || (command === "search-ordered" ? output !== "--query" || extra.length !== 1 || !extra[0]!.trim() :
+      !output || !/^[A-Za-z0-9_-]{1,256}$/.test(output) || extra.length !== 1 || !/^[a-f0-9]{64}$/.test(extra[0]!)))
+      throw new Error("Invalid ordered history command");
+    const result=await queryOrdered(input,command==="search-ordered"?{query:extra[0]!}:{id:output!,revision:extra[0]!});
+    console.log(JSON.stringify(result,null,2));
+    process.exitCode=command==="inspect-ordered" && !result.count?1:result.orderedStatus==="partial"?2:0;
   } else if (QUERY_COMMANDS.includes(command)) {
     process.exitCode = await runQuery(command, process.argv.slice(3));
   } else if (command === "plan-legacy" || command === "migrate-legacy" || command === "verify-legacy") {
