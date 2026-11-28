@@ -1,6 +1,6 @@
 # ADR 0001: Official data export as the supported acquisition path
 
-Date: 2026-11-28. Status: accepted engineering direction; importer not implemented.
+Date: 2026-11-28. Status: accepted; offline importer implemented and synthetically verified. Real-format acceptance remains separate.
 
 ## Context
 The inherited browser extension depends on private, undocumented web interfaces and authenticated page context. Synthetic tests establish behavior against fixtures, not current provider compatibility, completeness, or permission to automate extraction. Consumer terms restrict programmatic extraction; a signed-in session alone does not establish authorization. See the current applicable terms and documented export options.
