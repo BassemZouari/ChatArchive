@@ -63,6 +63,34 @@ describe("ChatGPT complete inventory", () => {
     expect(JSON.stringify(inventory)).not.toContain("account-1");
   });
 
+  it("rejects duplicate records, inconsistent counts and missing indicators", async () => {
+    const item = { id: "fixture-a", title: null, create_time: 1, update_time: 2 };
+    for (const invalid of [
+      page([item, item], 2, 0),
+      { ...page([item], 1, 0) as object, has_missing_conversations: true },
+      page([item], 0, 0),
+      page([item], 1, 3),
+    ]) {
+      const fs = new MemoryArchiveFileSystem();
+      const engine = new ChatGptInventoryEngine({
+        transport: scriptedTransport(() => invalid as JsonValue), filesystem: fs, workspace,
+        settings: { ...DEFAULT_INVENTORY_SETTINGS, includeArchived: false, includeProjects: false, includeShared: false },
+      });
+      await expect(engine.run()).rejects.toBeInstanceOf(InventoryError);
+      expect(await fs.exists("inventory.json")).toBe(false);
+    }
+  });
+
+  it("preserves zoned listing timestamps", async () => {
+    const engine = new ChatGptInventoryEngine({
+      transport: scriptedTransport(() => page([{ id: "fixture-a", title: null, create_time: "1970-01-01T01:00:01.125+01:00", update_time: null }], 1, 0)),
+      filesystem: new MemoryArchiveFileSystem(), workspace,
+      settings: { ...DEFAULT_INVENTORY_SETTINGS, includeArchived: false, includeProjects: false, includeShared: false },
+    });
+    const inventory = await engine.run();
+    expect(inventory.conversations[0]?.createTime).toBe(1.125);
+  });
+
   it("continues offset inventory until a normal empty page when the provider omits total", async () => {
     const offsets: number[] = [];
     const transport = scriptedTransport((operation) => {

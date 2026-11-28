@@ -12,7 +12,7 @@ export function stableStringify(value: JsonValue): string {
 export function sortJson(value: JsonValue): JsonValue {
   if (Array.isArray(value)) return value.map(sortJson);
   if (!isJsonObject(value)) return value;
-  const sorted: JsonObject = {};
+  const sorted: JsonObject = Object.create(null);
   for (const key of Object.keys(value).sort()) {
     const child = value[key];
     if (child !== undefined) sorted[key] = sortJson(child);

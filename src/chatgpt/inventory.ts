@@ -1,3 +1,4 @@
+import { parseSourceTimestamp } from "./timestamp";
 import type { ArchiveFileSystem } from "../core/filesystem";
 import { hashJson, sha256Hex } from "../core/hash";
 import { isJsonObject } from "../core/json";
@@ -124,6 +125,7 @@ export class ChatGptInventoryEngine {
     const seenOrderedHashes = new Set<string>();
     let offset = 0;
     let totalItems = 0;
+    let declaredTotal: number | null = null;
 
     for (let pageNumber = 1; pageNumber <= this.options.settings.maxPagesPerChain; pageNumber += 1) {
       const operation = {
@@ -135,7 +137,23 @@ export class ChatGptInventoryEngine {
       const items = requireObjectArray(object.items, `${scope} page.items`);
       const total = nullableTotal(object.total, `${scope} page.total`);
       const ids = items.map((item, index) => requiredId(item, `${scope} page item ${index}`));
-      const duplicateCount = ids.filter((id) => seenIds.has(id)).length;
+      const pageIds = new Set<string>();
+      const duplicateCount = ids.filter((id) => {
+        const duplicate = seenIds.has(id) || pageIds.has(id);
+        pageIds.add(id);
+        return duplicate;
+      }).length;
+      if ((object.has_missing_conversations !== undefined && object.has_missing_conversations !== false) || duplicateCount > 0
+        || (object.offset !== undefined && object.offset !== offset)
+        || (object.limit !== undefined && (!Number.isInteger(object.limit) || Number(object.limit) < 1 || items.length > Number(object.limit)))
+        || items.length > this.options.settings.pageSize
+        || (declaredTotal !== null && total !== null && total !== declaredTotal)
+        || ((total ?? declaredTotal) !== null && offset + items.length > (total ?? declaredTotal)!)) {
+        await this.recordPage(scope, chainId, pageNumber, { offset, limit: this.options.settings.pageSize }, null,
+          items.length, response.responseBytes, response.body, await hashIds(ids), duplicateCount, null);
+        throw new InventoryError("INVENTORY_INCONSISTENT_PAGE", "Inventory page contains missing or inconsistent evidence.");
+      }
+      if (total !== null) declaredTotal = total;
       const orderedIdHash = await hashIds(ids);
       if (ids.length && seenOrderedHashes.has(orderedIdHash)) {
         throw new InventoryError("INVENTORY_REPEATED_PAGE", `${scope} history repeated an ordered page at offset ${offset}.`);
@@ -150,10 +168,10 @@ export class ChatGptInventoryEngine {
       const nextOffset = offset + items.length;
       let termination: ScopeTermination | null = null;
       if (items.length === 0) {
-        if (total === 0 && offset === 0) termination = "recognized_empty_account";
-        else if (total === null || offset >= total) termination = "empty_page";
+        if (declaredTotal === 0 && offset === 0) termination = "recognized_empty_account";
+        else if (declaredTotal === null || offset >= declaredTotal) termination = "empty_page";
         else throw new InventoryError("INVENTORY_PREMATURE_EMPTY_PAGE", `${scope} history returned an empty page at ${offset} before declared total ${total}.`);
-      } else if (total !== null && nextOffset >= total) {
+      } else if (declaredTotal !== null && nextOffset === declaredTotal) {
         termination = "declared_total_reached";
       }
       await this.recordPage(scope, chainId, pageNumber, { offset, limit: this.options.settings.pageSize }, null, items.length, response.responseBytes, response.body, orderedIdHash, duplicateCount, termination);
@@ -181,8 +199,10 @@ export class ChatGptInventoryEngine {
       const object = requireObject(response.body, "project page");
       const items = requireObjectArray(object.items, "project page.items");
       const ids: string[] = [];
+      const seenProjectIds = new Set(projects.keys());
       for (const [index, item] of items.entries()) {
         const project = { ...parseProject(item, index), rawHash: await hashJson(item) };
+
         ids.push(project.projectId);
         projects.set(project.projectId, project);
         this.projects.set(project.projectId, project);
@@ -193,8 +213,10 @@ export class ChatGptInventoryEngine {
       const termination = nextCursor === null ? "cursor_exhausted" as const : null;
       await this.recordPage("project", "project-index", pageNumber, { ...(cursor === null ? {} : { cursor }) }, nextCursor, items.length, response.responseBytes, response.body, await hashIds(ids), ids.length - new Set(ids).size, termination);
       this.report("project", "project-index", pageNumber);
+      if (nextCursor !== null && (seenCursors.has(nextCursor) || nextCursor === cursor)) throw new InventoryError("INVENTORY_CURSOR_CYCLE", "Project index returned a repeated cursor.");
+      if (ids.length !== new Set(ids).size || ids.some((id) => seenProjectIds.has(id)) || object.has_missing_conversations === true)
+        throw new InventoryError("INVENTORY_DUPLICATE_ID", "Project index contains inconsistent evidence.");
       if (nextCursor === null) break;
-      if (seenCursors.has(nextCursor) || nextCursor === cursor) throw new InventoryError("INVENTORY_CURSOR_CYCLE", "Project index returned a repeated cursor.");
       seenCursors.add(nextCursor);
       cursor = nextCursor;
       if (pageNumber === this.options.settings.maxPagesPerChain) throw new InventoryError("INVENTORY_PAGE_LIMIT", "Project index hit the configured page limit.");
@@ -220,7 +242,8 @@ export class ChatGptInventoryEngine {
       const object = requireObject(response.body, `project ${project.projectId} conversation page`);
       const items = requireObjectArray(object.items, `project ${project.projectId} conversation page.items`);
       const ids = items.map((item, index) => requiredId(item, `project ${project.projectId} item ${index}`));
-      const duplicateCount = ids.filter((id) => seenIds.has(id)).length;
+      const duplicateCount = ids.filter((id) => seenIds.has(id)).length + ids.length - new Set(ids).size;
+      if (duplicateCount || object.has_missing_conversations === true) throw new InventoryError("INVENTORY_DUPLICATE_ID", "Project inventory is inconsistent.");
       for (const [index, item] of items.entries()) {
         const id = ids[index]!;
         seenIds.add(id);
@@ -249,6 +272,7 @@ export class ChatGptInventoryEngine {
     const seenOrderedHashes = new Set<string>();
     let offset = 0;
     let totalItems = 0;
+    let declaredTotal: number | null = null;
 
     for (let pageNumber = 1; pageNumber <= this.options.settings.maxPagesPerChain; pageNumber += 1) {
       const response = await this.request({ operation: "shared_page", parameters: { offset, limit: this.options.settings.pageSize } });
@@ -256,7 +280,23 @@ export class ChatGptInventoryEngine {
       const items = requireObjectArray(object.items, "shared page.items");
       const total = nullableTotal(object.total, "shared page.total");
       const shareIds = items.map((item, index) => requiredId(item, `shared page item ${index}`));
-      const duplicateCount = shareIds.filter((id) => seenShareIds.has(id)).length;
+      const pageIds = new Set<string>();
+      const duplicateCount = shareIds.filter((id) => {
+        const duplicate = seenShareIds.has(id) || pageIds.has(id);
+        pageIds.add(id);
+        return duplicate;
+      }).length;
+      if ((object.has_missing_conversations !== undefined && object.has_missing_conversations !== false) || duplicateCount > 0
+        || (object.offset !== undefined && object.offset !== offset)
+        || (object.limit !== undefined && (!Number.isInteger(object.limit) || Number(object.limit) < 1 || items.length > Number(object.limit)))
+        || items.length > this.options.settings.pageSize
+        || (declaredTotal !== null && total !== null && total !== declaredTotal)
+        || ((total ?? declaredTotal) !== null && offset + items.length > (total ?? declaredTotal)!)) {
+        await this.recordPage("shared", chainId, pageNumber, { offset, limit: this.options.settings.pageSize }, null,
+          items.length, response.responseBytes, response.body, await hashIds(shareIds), duplicateCount, null);
+        throw new InventoryError("INVENTORY_INCONSISTENT_PAGE", "Inventory page contains missing or inconsistent evidence.");
+      }
+      if (total !== null) declaredTotal = total;
       const orderedIdHash = await hashIds(shareIds);
       if (shareIds.length && seenOrderedHashes.has(orderedIdHash)) throw new InventoryError("INVENTORY_REPEATED_PAGE", `Shared history repeated an ordered page at offset ${offset}.`);
       if (shareIds.length) seenOrderedHashes.add(orderedIdHash);
@@ -270,10 +310,10 @@ export class ChatGptInventoryEngine {
       const nextOffset = offset + items.length;
       let termination: ScopeTermination | null = null;
       if (items.length === 0) {
-        if (total !== null && offset < total) throw new InventoryError("INVENTORY_PREMATURE_EMPTY_PAGE", `Shared history returned an empty page at ${offset} before declared total ${total}.`);
+        if (declaredTotal !== null && offset < declaredTotal) throw new InventoryError("INVENTORY_PREMATURE_EMPTY_PAGE", `Shared history returned an empty page at ${offset} before declared total ${total}.`);
         termination = total === 0 && offset === 0 ? "recognized_empty_account" : "empty_page";
       }
-      else if (total !== null && nextOffset >= total) termination = "declared_total_reached";
+      else if (declaredTotal !== null && nextOffset === declaredTotal) termination = "declared_total_reached";
       await this.recordPage("shared", chainId, pageNumber, { offset, limit: this.options.settings.pageSize }, null, items.length, response.responseBytes, response.body, orderedIdHash, duplicateCount, termination);
       this.report("shared", chainId, pageNumber);
       if (termination) {
@@ -421,7 +461,8 @@ function optionalText(value: JsonValue | undefined): string | null {
 }
 
 function optionalNumber(value: JsonValue | undefined): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+  try { return parseSourceTimestamp(value); }
+  catch { throw new InventoryError("INVALID_INVENTORY_TIMESTAMP", "Listing timestamp is invalid or ambiguous."); }
 }
 
 function nullableTotal(value: JsonValue | undefined, name: string): number | null {
