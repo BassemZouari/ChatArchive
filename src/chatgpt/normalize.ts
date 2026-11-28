@@ -4,7 +4,6 @@ import { toJsonValue } from "../core/serialization";
 import type {
   InventoryConversation,
   JsonObject,
-  JsonValue,
   NormalizedContentPart,
   NormalizedConversation,
   NormalizedMessage,

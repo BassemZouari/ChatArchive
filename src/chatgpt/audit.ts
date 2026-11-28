@@ -57,7 +57,6 @@ export async function auditArchive(options: {
   const findings: ArchiveAuditFinding[] = [];
   const allPaths = await filesystem.listPaths();
   const completionPaths = allPaths.filter((path) => /^conversations\/[^/]+\/complete\.json$/.test(path));
-  const normalizedPaths = allPaths.filter((path) => /^conversations\/[^/]+\/conversation\.json$/.test(path));
   const expectedIds = inventory.conversations.map((item) => item.conversationId).sort();
   const expectedPathById = new Map(inventory.conversations.map((item) => [item.conversationId, `${conversationBasePath(item.conversationId)}/complete.json`]));
   const completionIds: string[] = [];

@@ -21,6 +21,8 @@ npm run test:e2e
 npm run package
 ```
 
+Use npm run test:coverage for V8 statement/branch measurements across src; browser E2E is not instrumented. Property tests use fixed seeds and bounded run counts. Replay a failure with the reported seed and path, and retain minimized synthetic counterexamples as ordinary regression tests. No arbitrary coverage threshold.
+
 Run packaging twice and compare SHA-256 before proposing a release. Manually review `public/manifest.json` for permission expansion.
 
 ## Privacy review

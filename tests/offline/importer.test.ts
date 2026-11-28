@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { mkdtemp, mkdir, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -35,6 +36,24 @@ describe("official offline snapshots", () => {
     expect((await importOfficial(source, output)).unchanged).toBe(true);
     expect(await verifyOfficial(output)).toEqual(result.manifest);
   }));
+  it("accounts for all generated repeated and conflicting source identities", async () => {
+    await fc.assert(fc.asyncProperty(fc.array(fc.record({ id: fc.integer({ min: 0, max: 5 }), version: fc.integer({ min: 0, max: 2 }) }), { minLength: 1, maxLength: 18 }), async rows => {
+      await fixture(async root => {
+        const source = await directory(root, rows.map(row => conversationDetail({ id: "fixture-" + row.id, title: "version-" + row.version })));
+        const result = await importOfficial(source, path.join(root, "snapshot"));
+        const groups = new Map<number, number[]>();
+        for (const row of rows) groups.set(row.id, [...(groups.get(row.id) ?? []), row.version]);
+        let valid = 0, duplicate = 0, conflict = 0;
+        for (const versions of groups.values()) {
+          if (new Set(versions).size > 1) conflict += versions.length;
+          else { valid++; duplicate += versions.length - 1; }
+        }
+        expect(result.manifest.counts).toEqual({ valid, duplicate, conflict, invalid: 0, incomplete: 0, unsupported: 0 });
+        expect(result.manifest.conversationStatus).toBe(conflict ? "partial" : "source_reconciled");
+        expect(result.manifest.records).toHaveLength(rows.length);
+      });
+    }), { seed: 28112027, numRuns: 40 });
+  }, 30000);
   it("reads ZIP and split files without extracting unrelated entries", async () => fixture(async root => {
     const input = path.join(root, "fixture.zip");
     await writeFile(input, zipSync({ "conversations-001.json": strToU8(JSON.stringify([conversationDetail()])),
