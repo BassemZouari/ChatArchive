@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -33,6 +33,12 @@ describe("unified catalog",()=>{
       const c=await snapshot(root,"three",[{...original,title:"Needle changed"}],"official");
       const d=await snapshot(root,"four",[{...original,title:"Needle different scope"}]);
       const cat=path.join(root,"catalog");
+      const parent=path.join(root,"catalog-parent");
+      const alias=path.join(root,"catalog-alias");
+      await mkdir(parent);
+      await symlink(parent,alias,process.platform === "win32" ? "junction" : "dir");
+      run(1,"catalog-init",path.join(alias,"refused"));
+      run(1,"catalog-init",path.join(root,"missing-parent","refused"));
       run(0,"catalog-init",cat);
       run(1,"catalog-init",cat);
       run(1,"catalog-init",path.join(a.archive,"nested"));

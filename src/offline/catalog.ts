@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { chmod, lstat, mkdir, realpath } from "node:fs/promises";
+import { chmod, lstat, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { checkOutsideRepo, externalDirectory, within } from "./legacy-evidence";
 import { conversationView, messageText, openArchive } from "./query";
@@ -58,7 +58,12 @@ async function exists(filename: string) {
 }
 async function init(input: string) {
   const absolute = path.resolve(input);
-  const root = path.join(await realpath(path.dirname(absolute)), path.basename(absolute));
+  const name = path.basename(absolute);
+  if (!name || name === "." || name === "..") throw new Error("Invalid catalog directory");
+  // Validate the explicitly selected existing parent before creating anything:
+  // reject links, repository overlap and non-directory parents.
+  const parent = await externalDirectory(path.dirname(absolute));
+  const root = path.join(parent, name);
   await checkOutsideRepo(root);
   for (let parent = path.dirname(root); ; parent = path.dirname(parent)) {
     if (await exists(path.join(parent, "archive.json")) || await exists(path.join(parent, "migration.json")) ||
