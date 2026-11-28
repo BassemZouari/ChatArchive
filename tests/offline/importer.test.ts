@@ -1,0 +1,179 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { zipSync, strToU8 } from "fflate";
+import { describe, expect, it } from "vitest";
+import { importOfficial, recordPath, strictJson, verifyOfficial } from "../../src/offline/importer";
+import { copySources, LIMITS } from "../../src/offline/source";
+import { conversationDetail } from "../fixtures/chatgpt";
+
+async function fixture(run: (root: string) => Promise<void>) {
+  const root = await mkdtemp(path.join(tmpdir(), "chatarchive-offline-"));
+  try { await run(root); } finally { await rm(root, { recursive: true, force: true }); }
+}
+async function directory(root: string, data: unknown, name = "conversations.json") {
+  const source = path.join(root, "input");
+  await mkdir(source, { recursive: true });
+  await writeFile(path.join(source, name), JSON.stringify(data));
+  return source;
+}
+describe("official offline snapshots", () => {
+  it("imports exact source bytes, scoped IDs, branches and timestamps; reruns unchanged", async () => fixture(async root => {
+    const raw = conversationDetail();
+    const conversation = { ...raw, create_time: "2026-01-02T12:00:00.123456+01:00", extra: { future: true } };
+    raw.mapping["alternate"] = { id: "alternate", parent: "user-1", children: [], message: null };
+    raw.mapping["user-1"]!.children.push("alternate");
+    const source = await directory(root, [conversation]);
+    const output = path.join(root, "snapshot");
+    const result = await importOfficial(source, output);
+    expect(result.manifest).toMatchObject({ conversationStatus: "source_reconciled", accountCompleteness: "unknown", counts: { valid: 1 } });
+    expect(await readFile(path.join(output, "source", "conversations.json"))).toEqual(await readFile(path.join(source, "conversations.json")));
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    expect(projection).toMatchObject({ provider: "chatgpt-official-export", workspaceFingerprint: null, sourceSnapshotId: result.manifest.snapshotId, extensions: { chatgpt: { extra: { future: true } } } });
+    expect(projection.nodes).toHaveLength(4);
+    expect(projection.createTime).toBeCloseTo(Date.parse("2026-01-02T11:00:00Z") / 1000 + .123456, 5);
+    expect((await importOfficial(source, output)).unchanged).toBe(true);
+    expect(await verifyOfficial(output)).toEqual(result.manifest);
+  }));
+  it("reads ZIP and split files without extracting unrelated entries", async () => fixture(async root => {
+    const input = path.join(root, "fixture.zip");
+    await writeFile(input, zipSync({ "conversations-001.json": strToU8(JSON.stringify([conversationDetail()])),
+      "conversations-002.json": strToU8(JSON.stringify([conversationDetail({ id: "other" })])),
+      "unrelated.txt": strToU8("synthetic") }));
+    const output = path.join(root, "snapshot");
+    expect((await importOfficial(input, output)).manifest.counts.valid).toBe(2);
+    expect((await readdir(path.join(output, "source"))).sort()).toEqual(["conversations-001.json", "conversations-002.json"]);
+    expect((await verifyOfficial(output)).counts.valid).toBe(2);
+  }));
+  it("marks conflicts, duplicates, unsupported shapes and missing selection", async () => fixture(async root => {
+    const a = conversationDetail();
+    const source = await directory(root, [a, a, { ...a, title: "conflict" }, conversationDetail({ id: "no-selection", current_node: null }), { id: "unknown", mapping: [] }, null]);
+    const result = await importOfficial(source, path.join(root, "snapshot"));
+    expect(result.manifest.conversationStatus).toBe("partial");
+    expect(result.manifest.counts).toMatchObject({ conflict: 3, incomplete: 1, unsupported: 2, valid: 0 });
+  }));
+  it("accounts for identical duplicates and distinguishes long, reserved and case-variant IDs", async () => fixture(async root => {
+    const a = conversationDetail({ id: "A".repeat(161) + "X" });
+    const b = conversationDetail({ id: "A".repeat(161) + "Y" });
+    const c = conversationDetail({ id: "a".repeat(161) + "x" });
+    const source = await directory(root, [a, a, b, c]);
+    const output = path.join(root, "snapshot");
+    expect((await importOfficial(source, output)).manifest.counts).toMatchObject({ valid: 3, duplicate: 1 });
+    expect(await readdir(path.join(output, "records"))).toHaveLength(3);
+    expect(recordPath("CON")).not.toEqual(recordPath("con"));
+  }));
+  it("preserves damaged or interrupted output and refuses schema mismatches", async () => fixture(async root => {
+    const source = await directory(root, [conversationDetail()]);
+    const output = path.join(root, "snapshot");
+    await importOfficial(source, output);
+    const record = path.join(output, recordPath("conversation-1"));
+    await writeFile(record, "damaged");
+    await expect(importOfficial(source, output)).rejects.toThrow("differs or is damaged");
+    await expect(verifyOfficial(output)).rejects.toThrow("differs or is damaged");
+    expect(await readFile(record, "utf8")).toBe("damaged");
+    const interrupted = path.join(root, "interrupted");
+    await mkdir(interrupted);
+    await expect(importOfficial(source, interrupted)).rejects.toThrow();
+    expect(await readdir(interrupted)).toEqual([]);
+    await writeFile(path.join(interrupted, "archive.json"), '{"schemaVersion":999,"kind":"chatarchive-official-snapshot"}');
+    await expect(importOfficial(source, interrupted)).rejects.toThrow("Unsupported existing archive schema");
+  }));
+  it("rejects traversal ZIPs, overlapping paths and declared oversize entries", async () => fixture(async root => {
+    const input = path.join(root, "fixture.zip");
+    await writeFile(input, zipSync({ "../outside.txt": strToU8("synthetic"), "conversations.json": strToU8("[]") }));
+    await expect(importOfficial(input, path.join(root, "snapshot"))).rejects.toThrow();
+    const source = await directory(root, []);
+    await expect(importOfficial(source, path.join(source, "nested"))).rejects.toThrow("overlap");
+    await expect(copySources(source, path.join(root, "limited"), { ...LIMITS, fileBytes: 1 })).rejects.toThrow("limit");
+  }));
+  it("marks malformed JSON and gaps; refuses mixed layouts", async () => fixture(async root => {
+    const source = await directory(root, [], "conversations-003.json");
+    await writeFile(path.join(source, "conversations-003.json"), '[{"id":"x","id":"y"}]');
+    const result = await importOfficial(source, path.join(root, "snapshot"));
+    expect(result.manifest).toMatchObject({ conversationStatus: "partial", sourceWarnings: ["numbered_file_sequence_gap"] });
+    expect(result.manifest.sourceFiles[0]?.status).toBe("unsupported_or_invalid");
+    await writeFile(path.join(source, "conversations.json"), "[]");
+    await expect(importOfficial(source, path.join(root, "mixed"))).rejects.toThrow("Ambiguous");
+  }));
+  it("rejects duplicate keys, malformed syntax, nonfinite values and excessive nesting", () => {
+    for (const invalid of ['{"x":1,"x":2}', "[1,]", "[1e999]", "// comment\n[]"]) expect(() => strictJson(invalid)).toThrow();
+    expect(() => strictJson("[[[0]]]", 2)).toThrow();
+    expect(strictJson('{"__proto__":{"safe":true}}')).toEqual(JSON.parse('{"__proto__":{"safe":true}}'));
+  });
+  it("does not collapse records with distinct raw numeric precision", async () => fixture(async root => {
+    const source = await directory(root, []);
+    const a = JSON.stringify(conversationDetail()).replace('"create_time":1700000000', '"create_time":1700000000.000000001');
+    const b = a.replace("1700000000.000000001", "1700000000.000000002");
+    await writeFile(path.join(source, "conversations.json"), "[" + a + "," + b + "]");
+    const result = await importOfficial(source, path.join(root, "snapshot"));
+    expect(result.manifest.counts.conflict).toBe(2);
+    expect(result.manifest.records[0]?.recordSha256).not.toBe(result.manifest.records[1]?.recordSha256);
+  }));
+  it("reconciles a larger synthetic input without retaining duplicate projections", async () => fixture(async root => {
+    const records = Array.from({ length: 1000 }, (_, i) => conversationDetail({ id: "fixture-" + i }));
+    const source = await directory(root, records);
+    const result = await importOfficial(source, path.join(root, "snapshot"));
+    expect(result.manifest.counts.valid).toBe(1000);
+    expect(result.manifest.records).toHaveLength(1000);
+  }), 30000);
+  it("refuses nested conversation files consistently for ZIP and directory inputs", async () => fixture(async root => {
+    const source = await directory(root, [conversationDetail()]);
+    await mkdir(path.join(source, "nested"));
+    await writeFile(path.join(source, "nested", "conversations.json"), "[]");
+    await expect(importOfficial(source, path.join(root, "snapshot"))).rejects.toThrow("Unsupported conversation filename");
+  }));
+  it("accepts a deep valid graph and verifies its deterministic projection", async () => fixture(async root => {
+    const detail = conversationDetail();
+    detail.mapping = {};
+    for (let i = 0; i < 5000; i++) {
+      const id = "node-" + i;
+      detail.mapping[id] = { id, parent: i ? "node-" + (i - 1) : null, children: i < 4999 ? ["node-" + (i + 1)] : [], message: null };
+    }
+    detail.current_node = "node-4999";
+    const source = await directory(root, [detail]);
+    const output = path.join(root, "snapshot");
+    expect((await importOfficial(source, output)).manifest.counts.valid).toBe(1);
+    expect((await verifyOfficial(output)).counts.valid).toBe(1);
+  }), 30000);
+  it("does not make an unsupported or missing graph projection look selected", async () => fixture(async root => {
+    const detail = conversationDetail();
+    detail.current_node = "missing";
+    const source = await directory(root, [detail]);
+    const output = path.join(root, "snapshot");
+    const result = await importOfficial(source, output);
+    expect(result.manifest.counts.incomplete).toBe(1);
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    expect(projection.messages.every((message: {selected: boolean}) => !message.selected)).toBe(true);
+  }));
+  it("preserves the known UTC instant and raw unknown-local-offset representation", async () => fixture(async root => {
+    const source = await directory(root, [{ ...conversationDetail(), create_time: "2026-01-02T12:00:00-00:00" }]);
+    const result = await importOfficial(source, path.join(root, "snapshot"));
+    expect(result.manifest.counts.valid).toBe(1);
+    expect(await readFile(path.join(root, "snapshot", "source", "conversations.json"), "utf8")).toContain("-00:00");
+    const projection = JSON.parse(await readFile(path.join(root, "snapshot", recordPath("conversation-1")), "utf8"));
+    expect(projection.createTime).toBe(Date.parse("2026-01-02T12:00:00Z") / 1000);
+  }));
+  it("uses locale-independent ordering for normalized node identities", async () => fixture(async root => {
+    const detail = conversationDetail();
+    for (const id of ["z", "Z", "_z", "a"]) {
+      detail.mapping[id] = { id, parent: "root-1", children: [], message: null };
+      detail.mapping["root-1"]!.children.push(id);
+    }
+    const source = await directory(root, [detail]);
+    const output = path.join(root, "snapshot");
+    await importOfficial(source, output);
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    const ids = projection.nodes.map((node: {id: string}) => node.id);
+    expect(ids).toEqual([...ids].sort());
+  }));
+  it("rejects a corrupt ZIP payload before writing a completion manifest", async () => fixture(async root => {
+    const input = path.join(root, "fixture.zip");
+    const bytes = Buffer.from(zipSync({ "conversations.json": [strToU8("[]"), { level: 0 }] }));
+    const central = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    bytes[central + 16] = bytes[central + 16]! ^ 1;
+    await writeFile(input, bytes);
+    const output = path.join(root, "snapshot");
+    await expect(importOfficial(input, output)).rejects.toThrow();
+    expect(await readdir(output)).not.toContain("archive.json");
+  }));
+});

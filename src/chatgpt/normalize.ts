@@ -18,6 +18,7 @@ export function normalizeConversation(
   raw: ChatGptConversationDetail,
   inventory: InventoryConversation,
   workspaceFingerprint: string,
+  compareIds: (left: string, right: string) => number = (left, right) => left.localeCompare(right),
 ): NormalizedConversation {
   const findings: ValidationFinding[] = graphFindings(raw).map((code) => ({
     severity: "error",
@@ -31,9 +32,9 @@ export function normalizeConversation(
     parentId: node.parent,
     childIds: [...node.children],
     raw: toJsonValue(node),
-  })).sort((left, right) => left.id.localeCompare(right.id));
+  })).sort((left, right) => compareIds(left.id, right.id));
   const messages: NormalizedMessage[] = [];
-  for (const node of Object.values(raw.mapping).sort((left, right) => left.id.localeCompare(right.id))) {
+  for (const node of Object.values(raw.mapping).sort((left, right) => compareIds(left.id, right.id))) {
     if (!node.message) continue;
     const message = node.message;
     const role = normalizeRole(message.author.role);

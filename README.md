@@ -6,7 +6,7 @@ ChatArchive is an independently maintained, pre-release local conversation archi
 
 ## Supported acquisition direction
 
-Request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. A local offline importer is planned, not implemented. The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
+Request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. A source-build offline importer is available for supported conversation JSON formats; see [offline import](docs/OFFLINE_IMPORT.md). It is a pre-release candidate. The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
 
 ## Development setup
 
