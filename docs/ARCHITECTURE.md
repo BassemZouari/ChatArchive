@@ -60,3 +60,7 @@ ChatGPTExport-<workspace-fingerprint>/
 ```
 
 `source/` and content-addressed `assets/` are authoritative evidence. Normalized views, indexes, reports, and manifests are reproducible projections.
+
+## Offline product interface
+
+The separate Node CLI verifies a supplied official or migrated snapshot once per operation, then enumerates validated projections and exact timestamp tokens from preserved raw records. Query processing retains one source file and one projection at a time rather than materializing all message histories. Filtering and formatting are separate from the importer; no authoritative archive mutation. The portable package ships the locked offline runtime dependencies, license notices and launchers, not the inherited extension. Exports stage outside the archive and publish with an exclusive hard link. See OFFLINE_CLI.md for the explicit contract and limitations.

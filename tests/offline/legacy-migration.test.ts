@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
+import { openArchive } from "../../src/offline/query";
 import { inspectLegacy, migrateLegacy, verifyLegacy } from "../../src/offline/legacy-migration";
 import { conversationDetail } from "../fixtures/chatgpt";
 import { normalizeConversation } from "../../src/chatgpt/normalize";
@@ -64,6 +65,18 @@ async function fixture(run: (source: string, target: string) => Promise<void>, i
 }
 
 describe("legacy evidence migration", () => {
+  it("queries a migrated legacy snapshot with exact raw provenance", async () => fixture(async (source, target) => {
+    const plan = await inspectLegacy(source);
+    await migrateLegacy(source, target, plan.planId);
+    const opened = await openArchive(target);
+    const rows = [];
+    for await (const row of opened.records()) rows.push(row);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.conversation.conversationId).toBe("Case");
+    expect(rows[0]!.originalToken("create_time", "user-1")).toBe("1700000001");
+    expect(rows[0]!.provenance.sourceFile).toContain("/source/detail-");
+    expect(rows[0]!.provenance.sourceSha256).toBe(rows[0]!.provenance.recordSha256);
+  }));
   it("exercises the built legacy CLI through plan, migrate and verify", async () => fixture(async (source, target) => {
     execFileSync(process.execPath, ["scripts/build-offline.mjs"]);
     const run = (...args: string[]) => JSON.parse(execFileSync(process.execPath, ["dist/offline/cli.mjs", ...args], { encoding: "utf8" }));

@@ -1,11 +1,20 @@
+import { HELP, QUERY_COMMANDS, runQuery, safeUsageMessage } from "./commands";
+import { OFFLINE_VERSION } from "./version";
 import { inspectLegacy, migrateLegacy, verifyLegacy } from "./legacy-migration";
 import { importOfficial, verifyOfficial } from "./importer";
 
 const [command, input, output, ...extra] = process.argv.slice(2);
 try {
-  if (command === "plan-legacy" || command === "migrate-legacy" || command === "verify-legacy") {
+  if (!command || command === "--help" || command === "help" || (input === "--help" && !output)) {
+    console.log(HELP);
+  } else if (command === "--version") {
+    console.log(OFFLINE_VERSION);
+  } else if (QUERY_COMMANDS.includes(command)) {
+    process.exitCode = await runQuery(command, process.argv.slice(3));
+  } else if (command === "plan-legacy" || command === "migrate-legacy" || command === "verify-legacy") {
     if (!input || (command === "migrate-legacy" ? !output || extra.length !== 1 || !/^[a-f0-9]{64}$/.test(extra[0]!) : output !== undefined || extra.length))
       throw new Error("Invalid legacy migration command");
+    console.error("Checking legacy evidence...");
     const plan = command === "plan-legacy" ? await inspectLegacy(input) : command === "migrate-legacy" ?
       await migrateLegacy(input, output!, extra[0]!) : await verifyLegacy(input);
     console.log(JSON.stringify({ planId: plan.planId, conversationStatus: plan.conversationStatus,
@@ -17,6 +26,7 @@ try {
     if (extra.length || !input || !((command === "import" && output) || (command === "verify" && !output))) {
       throw new Error("Usage: import <source.zip|directory> <new-output-directory> | verify <snapshot-directory>");
     }
+    console.error(command === "import" ? "Importing source evidence..." : "Verifying archive evidence...");
     const result = command === "import" ? await importOfficial(input, output!) :
       { manifest: await verifyOfficial(input), unchanged: true };
     const { conversationStatus, counts, accountCompleteness, assetCompleteness, sourceFiles } = result.manifest;
@@ -24,7 +34,12 @@ try {
       assetCompleteness, sourceFileCount: sourceFiles.length }, null, 2));
     if (conversationStatus === "partial") process.exitCode = 2;
   }
-} catch {
-  console.error("Import or verification failed. Input or destination may be invalid, unsupported, over limits, incomplete or damaged. Existing evidence is preserved. Check the documented format and use a new destination if necessary.");
+} catch (error) {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  const filesystemHint = code === "EEXIST" ? "Destination exists. Choose a new output file or directory." :
+    code === "ENOENT" ? "Input or destination parent not found. Check both paths." :
+    code === "EACCES" || code === "EPERM" ? "Filesystem permission denied. Check the selected paths and filesystem." :
+    code === "ENOSPC" ? "Insufficient disk space. Preserve the original evidence and use a new destination." : undefined;
+  console.error(safeUsageMessage(error) ?? filesystemHint ?? "Operation failed. Check input format, integrity, resource limits and destination permissions. Existing evidence is preserved; export requires a new file outside the archive and installation. See --help.");
   process.exitCode = 1;
 }

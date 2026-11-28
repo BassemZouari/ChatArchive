@@ -1,0 +1,128 @@
+import { spawnSync, execFileSync } from "node:child_process";
+import { mkdtemp, readFile, writeFile, rm, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { zipSync, strToU8 } from "fflate";
+import { beforeAll, describe, expect, it } from "vitest";
+import fc from "fast-check";
+import { conversationDetail } from "../fixtures/chatgpt";
+import { recordPath } from "../../src/offline/importer";
+import { csvCell } from "../../src/offline/commands";
+
+const cli = path.resolve("dist/offline/cli.mjs");
+beforeAll(() => { execFileSync(process.execPath, ["scripts/build-offline.mjs"]); });
+function run(code: number, ...args: string[]) {
+  const result = spawnSync(process.execPath,[cli,...args],{encoding:"utf8",maxBuffer:16*1024*1024});
+  expect(result.status, result.stderr).toBe(code);
+  return result.stdout;
+}
+async function fixture(fn: (root:string, archive:string, source:string)=>Promise<void>, partial = false) {
+  const root = await mkdtemp(path.join(tmpdir(),"chatarchive-query-fixture-"));
+  try {
+    const raw = conversationDetail({title:"=Synthetic café"});
+    raw.mapping["user-1"]!.message!.content.parts = ["こんにちは, \"fixture\"\nsecond line"];
+    raw.mapping["assistant-1"]!.message!.create_time = null;
+    raw.mapping["alternate"] = { ...raw.mapping["assistant-1"]!, id:"alternate", message: {
+      ...raw.mapping["assistant-1"]!.message!, id:"alt-message", create_time:1700000003,
+      content:{content_type:"text",parts:["alternative unique phrase"]},
+    }};
+    raw.mapping["user-1"]!.children.push("alternate");
+    const records: unknown[] = [{...raw,create_time:"2023-11-14T23:13:20.123456+01:00"},
+      conversationDetail({id:"later",title:"Other",create_time:1700200000})];
+    if (partial) records.push({id:"unsupported",mapping:[]});
+    const text = JSON.stringify(records).replace('"create_time":1700000003','"create_time":1700000003.123456789');
+    const source = path.join(root,"synthetic.zip"), archive = path.join(root,"snapshot");
+    await writeFile(source,zipSync({"conversations.json":strToU8(text)}));
+    run(partial?2:0,"import",source,archive);
+    await fn(root,archive,source);
+  } finally { await rm(root,{recursive:true,force:true}); }
+}
+async function tree(root:string) {
+  const files = new Map<string,string>();
+  for (const entry of await readdir(root,{recursive:true,withFileTypes:true})) if(entry.isFile()) {
+    const filename=path.join(entry.parentPath,entry.name);
+    files.set(path.relative(root,filename),(await readFile(filename)).toString("base64"));
+  }
+  return files;
+}
+describe("offline CLI workflow",()=>{
+  it("imports, verifies, queries, branches and exports without mutating evidence",async()=>fixture(async(root,archive,source)=>{
+    const before = await tree(archive);
+    expect(JSON.parse(run(0,"verify",archive)).counts.valid).toBe(2);
+    const list = JSON.parse(run(0,"list",archive,"--from","2023-11-14","--to","2023-11-15"));
+    expect(list.count).toBe(1);
+    expect(list.rows[0].created.originalJson).toBe('"2023-11-14T23:13:20.123456+01:00"');
+    expect(list.rows[0].created.utc).toBe("2023-11-14T22:13:20.123Z");
+    expect(JSON.parse(run(0,"search",archive,"--query","こんにちは")).count).toBe(1);
+    expect(JSON.parse(run(0,"search",archive,"--query","unique phrase","--branch","selected")).count).toBe(0);
+    const detail = JSON.parse(run(0,"inspect",archive,"conversation-1")).rows[0];
+    expect(detail.nodes).toHaveLength(4);
+    expect(detail.messages).toHaveLength(3);
+    expect(detail.messages.find((m:{messageId:string})=>m.messageId==="alt-message").messageCreated.originalJson).toBe("1700000003.123456789");
+    const selected = JSON.parse(run(0,"inspect",archive,"conversation-1","--branch","selected")).rows[0];
+    expect(selected.messages.map((m:{messageId:string})=>m.messageId)).toEqual(["message-user-1","message-assistant-1"]);
+    expect(selected.messages[1].messageCreated).toEqual({originalJson:"null",unixSeconds:null,utc:null});
+    expect(selected.nodes).toHaveLength(4);
+    const csv=path.join(root,"messages.csv"), json=path.join(root,"messages.json"), md=path.join(root,"messages.md");
+    run(0,"export",archive,"--output",csv,"--format","csv","--id","conversation-1");
+    const csvText=await readFile(csv,"utf8");
+    expect(csvText).toContain("\"'=Synthetic café\"");
+    expect(csvText).toContain('こんにちは, ""fixture""\nsecond line');
+    run(0,"export",archive,"--output",json,"--message-id","alt-message","--from","2023-11-14","--to","2023-11-15");
+    const data=JSON.parse(await readFile(json,"utf8"));
+    expect(data.count).toBe(1);
+    expect(data.rows[0]).toMatchObject({messageId:"alt-message",parentNodeId:"user-1",selected:false,validationStatus:"validated"});
+    run(0,"export",archive,"--output",md,"--format","markdown","--unit","conversations","--id","conversation-1");
+    expect(await readFile(md,"utf8")).toContain("alternative unique phrase");
+    run(1,"export",archive,"--output",csv);
+    expect(await readFile(csv,"utf8")).toBe(csvText);
+    run(1,"export",archive,"--output",path.join(archive,"new.json"));
+    expect(JSON.parse(run(0,"import",source,archive)).unchanged).toBe(true);
+    expect(await tree(archive)).toEqual(before);
+  }),60000);
+  it("reports unresolved rows, excludes them from content access and refuses damage",async()=>fixture(async(root,archive)=>{
+    const stats=JSON.parse(run(2,"stats",archive));
+    expect(stats.counts.unsupported).toBe(1);
+    expect(stats.unresolved[0]).toMatchObject({conversationId:"unsupported",status:"unsupported"});
+    expect(JSON.parse(run(2,"list",archive)).count).toBe(2);
+    run(1,"inspect",archive,"unsupported");
+    run(1,"list",archive,"--from","2023-02-30");
+    run(1,"stats",archive,"--query","wrong option");
+    const target=path.join(root,"out.json");
+    await writeFile(path.join(archive,recordPath("conversation-1")),"damaged");
+    run(1,"export",archive,"--output",target);
+    expect(await readdir(root)).not.toContain("out.json");
+  },true),60000);
+  it("retains a long synthetic selected path with null timestamps and deterministic ordering", async () => {
+    const root = await mkdtemp(path.join(tmpdir(),"chatarchive-long-fixture-"));
+    try {
+      const count = 500;
+      const mapping = Object.fromEntries(Array.from({length:count}, (_,i)=> {
+        const id = "node-"+String(i).padStart(4,"0");
+        return [id,{ id, parent:i ? "node-"+String(i-1).padStart(4,"0") : null,
+          children:i+1<count?["node-"+String(i+1).padStart(4,"0")]:[],
+          message:{id:"message-"+i,author:{role:i%2?"assistant":"user"},create_time:i%3?1700000000+i:null,
+            content:{content_type:"text",parts:["Synthetic long history "+i]}} }];
+      }));
+      const source=path.join(root,"fixture.zip"), archive=path.join(root,"snapshot");
+      await writeFile(source,zipSync({"conversations.json":strToU8(JSON.stringify([{id:"long-history",title:"Long synthetic",create_time:null,update_time:null,current_node:"node-0499",mapping}]))}));
+      run(0,"import",source,archive);
+      const output=JSON.parse(run(0,"inspect",archive,"long-history","--branch","selected")).rows[0];
+      expect(output.messages).toHaveLength(count);
+      expect(output.messages[0].messageId).toBe("message-0");
+      expect(output.messages.at(-1).messageId).toBe("message-499");
+      expect(JSON.parse(run(0,"list",archive,"--from","2023-01-01")).count).toBe(0);
+      const file=path.join(root,"filtered.json");
+      run(0,"export",archive,"--output",file,"--from","2023-01-01");
+      expect(JSON.parse(await readFile(file,"utf8")).count).toBe(333);
+    } finally { await rm(root,{recursive:true,force:true}); }
+  },60000);
+  it("neutralizes spreadsheet formulas and quotes arbitrary text",()=>{
+    fc.assert(fc.property(fc.string(), text=>{
+      const value=" \t="+text;
+      expect(csvCell(value)).toBe('"'+("'"+value).replaceAll('"','""')+'"');
+    }),{seed:28112028,numRuns:100});
+    expect(csvCell("normal")).toBe('"normal"');
+    expect(csvCell("\tplain")).toBe('"\'\tplain"');
+  });
+});
