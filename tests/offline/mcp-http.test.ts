@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { conversationDetail } from "../fixtures/chatgpt";
-import { createRemoteServer } from "../../src/mcp/http";
+import { createRemoteServer, boundedDiagnostics } from "../../src/mcp/http";
 import { parseIdentity, tokenVerifier, grantEnabled, READ_SCOPE } from "../../src/mcp/oauth";
 import { openRetrievalService } from "../../src/mcp/service";
 
@@ -20,16 +20,41 @@ async function port(){
   await new Promise<void>(r=>s.close(()=>r()));return a.port;
 }
 describe("authenticated stateless MCP",()=>{
+  it("bounds diagnostic emission and drops output on backpressure",()=>{
+    const lines:string[]=[];
+    const log=boundedDiagnostics(line=>{lines.push(line);return true;});
+    for(let i=0;i<1000;i++)log("authorization_missing",401);
+    expect(lines).toHaveLength(120);
+    expect(JSON.parse(lines[0]!)).toMatchObject({component:"auth",event:"authorization_missing",status:401});
+    let attempted=0;
+    const blocked=boundedDiagnostics(()=>{attempted++;return false;});
+    blocked("token_accepted");blocked("tools_list",200);
+    expect(attempted).toBe(1);
+  });
   it("checks exact RFC 9068 access token claims and key identity",async()=>{
     const i=parseIdentity({issuer:"https://fixture.eu.auth0.com/",audience:"https://archive.example/mcp",subject:"authorized-user",clientId:"fixture-client"});
     const {privateKey,publicKey}=await generateKeyPair("RS256");
     const other=await generateKeyPair("RS256");
     const key=createLocalJWKSet({keys:[{...await exportJWK(publicKey),kid:"fixture",alg:"RS256",use:"sig"}]});
-    const verify=tokenVerifier(i,key);
+    const events:string[]=[];const verify=tokenVerifier(i,key,event=>events.push(event));
     const now=Math.floor(Date.now()/1000);
     const payload={iss:i.issuer,aud:i.audience,sub:i.subject,client_id:i.clientId,scope:READ_SCOPE,iat:now,exp:now+600,jti:"fixture"};
     const sign=(extra:Record<string,unknown>={},header:Record<string,unknown>={},k=privateKey)=>new SignJWT({...payload,...extra}).setProtectedHeader({alg:"RS256",typ:"at+jwt",kid:"fixture",...header}).sign(k);
     expect(await verify(await sign())).toEqual({expiresAt:now+600});
+    expect(events.pop()).toBe("token_accepted");
+    expect(await verify(await sign({scope:"untrusted-claim-value"}))).toBeNull();
+    expect(events.pop()).toBe("token_scope");
+    expect(await verify(await sign({exp:now-1}))).toBeNull();
+    expect(events.pop()).toBe("token_expired");
+    expect(await verify(await sign({sub:"untrusted-identity"}))).toBeNull();
+    expect(events.pop()).toBe("token_subject");
+    expect(await verify(await sign({scope:undefined}))).toBeNull();
+    expect(events.pop()).toBe("token_scope");
+    expect(await verify(await sign({aud:"https://wrong.example/mcp"}))).toBeNull();
+    expect(events.pop()).toBe("token_audience");
+    const brokenObserver=tokenVerifier(i,key,()=>{throw new Error("logging unavailable");});
+    expect(await brokenObserver(await sign())).toEqual({expiresAt:now+600});
+    expect(await brokenObserver(await sign({scope:"other"}))).toBeNull();
     for(const changes of [{iss:"https://other.eu.auth0.com/"},{aud:"https://wrong.example/mcp"},{sub:"other"},{client_id:"other"},{scope:"other"},{exp:now-1},{nbf:now+300},{iat:now+60},{exp:now+3601},{jti:""},{scope:undefined},{exp:undefined}]){
       expect(await verify(await sign(changes))).toBeNull();
     }
@@ -55,19 +80,25 @@ describe("authenticated stateless MCP",()=>{
       const now=Math.floor(Date.now()/1000);
       const token=await new SignJWT({iss:i.issuer,aud:i.audience,sub:i.subject,client_id:i.clientId,scope:READ_SCOPE,iat:now,exp:now+600,jti:"fixture"}).setProtectedHeader({alg:"RS256",typ:"at+jwt",kid:"key"}).sign(keys.privateKey);
       const service=await openRetrievalService(index,catalog,"synthetic");
-      let revokeOnRelease=false,checks=0;
-      app=createRemoteServer(service,{port:prt,identity:i,grant},verify,async()=>{checks++;if(revokeOnRelease&&checks===2)return false;return grantEnabled(grant);});
+      let revokeOnRelease=false,checks=0,observerThrows=false;const events:Array<[string,number|undefined]>=[];
+      app=createRemoteServer(service,{port:prt,identity:i,grant},verify,async()=>{checks++;if(revokeOnRelease&&checks===2)return false;return grantEnabled(grant);},(event,status)=>{if(observerThrows)throw new Error("logging unavailable");events.push([event,status]);});
       app.server.listen(prt,"127.0.0.1");await once(app.server,"listening");
       const send=(method:string,params:Record<string,unknown>={},auth:string|null=token,headers:Record<string,string>={})=>fetch(base+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",...(auth?{authorization:"Bearer "+auth}:{}),...headers},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
       const decode=async(r:Response)=>{const text=await r.text();return r.headers.get("content-type")?.includes("text/event-stream")?JSON.parse(text.split("\n").find(x=>x.startsWith("data: "))!.slice(6)):JSON.parse(text);};
       const meta=await fetch(base+"/.well-known/oauth-protected-resource/mcp");expect(meta.status).toBe(200);expect(await meta.json()).toMatchObject({resource:i.audience,authorization_servers:[i.issuer],scopes_supported:[READ_SCOPE]});
       const init={protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"fixture",version:"1"}};
       expect((await send("initialize",init,null)).status).toBe(401);
+      expect(events.pop()).toEqual(["authorization_missing",401]);
       expect((await send("tools/list",{},"bad")).status).toBe(401);
       expect((await send("tools/list",{},token,{origin:"https://evil.example"})).status).toBe(403);
+      expect(events.pop()).toEqual(["origin_rejected",403]);
       expect((await send("tools/list",{},token,{"mcp-session-id":"untrusted"})).status).toBe(400);
       const initialized=await decode(await send("initialize",init));expect(initialized.result.protocolVersion).toBe("2025-11-25");
-      const listed=await decode(await send("tools/list"));expect(listed.result.tools).toHaveLength(6);
+      const listed=await decode(await send("tools/list"));expect(listed.result.tools).toHaveLength(6);expect(events.pop()).toEqual(["tools_list",200]);
+      observerThrows=true;
+      expect((await send("tools/list")).status).toBe(200);
+      expect((await send("tools/list",{},null)).status).toBe(401);
+      observerThrows=false;
       for(const tool of listed.result.tools)expect((await send("tools/call",{name:tool.name,arguments:{}},null)).status).toBe(401);
       const status=await decode(await send("tools/call",{name:"archive_status",arguments:{}}));
       expect(status.result.structuredContent).toMatchObject({scope:"synthetic",observations:1,messages:2,verification:"indexed_not_reverified"});

@@ -66,20 +66,45 @@ export async function providerKeys(i:Identity):Promise<JWTVerifyGetKey> {
   });
 }
 export type VerifiedIdentity={expiresAt:number};
-export function tokenVerifier(i:Identity,key:JWTVerifyGetKey) {
+export type TokenDiagnostic = "token_size"|"token_header"|"token_expired"|"token_claim"|"token_issuer"|"token_audience"|"token_signature"|"token_key"|"token_invalid"|"token_subject"|"token_client"|"token_scope"|"token_jti"|"token_lifetime"|"token_accepted";
+export function tokenVerifier(i:Identity,key:JWTVerifyGetKey,diagnostic:(event:TokenDiagnostic)=>void=()=>{}) {
+  const observe=(event:TokenDiagnostic)=>{try{diagnostic(event);}catch{/* Observability must not affect authorization. */}};
+  const deny=(event:TokenDiagnostic)=>{observe(event);return null;};
   return async(token:string):Promise<VerifiedIdentity|null>=>{
-    if(!token||token.length>16384)return null;
+    if(!token||token.length>16384)return deny("token_size");
     try {
       const h=decodeProtectedHeader(token);
       if(h.alg!=="RS256"||h.typ?.toLowerCase()!=="at+jwt"||typeof h.kid!=="string"||h.kid.length<1||h.kid.length>128||
-         ["jku","jwk","x5u","crit"].some(n=>n in h))return null;
+         ["jku","jwk","x5u","crit"].some(n=>n in h))return deny("token_header");
       const {payload:p}=await jwtVerify(token,key,{algorithms:["RS256"],issuer:i.issuer,audience:i.audience,
         requiredClaims:["iss","aud","sub","exp","iat","jti","client_id","scope"],maxTokenAge:i.maxLifetimeSeconds,clockTolerance:0});
       const now=Math.floor(Date.now()/1000);
-      if(p.sub!==i.subject||p.client_id!==i.clientId||typeof p.jti!=="string"||!p.jti||
-        typeof p.scope!=="string"||!p.scope.split(" ").includes(READ_SCOPE)||!Number.isSafeInteger(p.exp)||!Number.isSafeInteger(p.iat)||
-        p.exp!<=p.iat!||p.exp!-p.iat!>i.maxLifetimeSeconds||p.iat!>now||p.exp!<=now)return null;
-      return {expiresAt:p.exp!};
-    }catch{return null;}
+      if(p.sub!==i.subject)return deny("token_subject");
+      if(p.client_id!==i.clientId)return deny("token_client");
+      if(typeof p.jti!=="string"||!p.jti)return deny("token_jti");
+      if(typeof p.scope!=="string"||!p.scope.split(" ").includes(READ_SCOPE))return deny("token_scope");
+      if(!Number.isSafeInteger(p.exp)||!Number.isSafeInteger(p.iat)||
+        p.exp!<=p.iat!||p.exp!-p.iat!>i.maxLifetimeSeconds||p.iat!>now||p.exp!<=now)return deny("token_lifetime");
+      observe("token_accepted");return {expiresAt:p.exp!};
+    }catch(e){
+      // Never emit error messages, claim values, keys, or token material.
+      const code=typeof e==="object"&&e!==null&&"code" in e?e.code:undefined;
+      if(code==="ERR_JWT_EXPIRED")return deny("token_expired");
+      if(code==="ERR_JWT_CLAIM_VALIDATION_FAILED"){
+        // Classify only fixed claim names; never output the provider value or error.
+        const claim=typeof e==="object"&&e!==null&&"claim" in e?e.claim:undefined;
+        if(claim==="iss")return deny("token_issuer");
+        if(claim==="aud")return deny("token_audience");
+        if(claim==="scope")return deny("token_scope");
+        if(claim==="client_id")return deny("token_client");
+        if(claim==="sub")return deny("token_subject");
+        if(claim==="jti")return deny("token_jti");
+        if(claim==="iat"||claim==="exp"||claim==="nbf")return deny("token_lifetime");
+        return deny("token_claim");
+      }
+      if(code==="ERR_JWS_SIGNATURE_VERIFICATION_FAILED")return deny("token_signature");
+      if(code==="ERR_JWKS_NO_MATCHING_KEY"||code==="ERR_JWKS_TIMEOUT")return deny("token_key");
+      return deny("token_invalid");
+    }
   };
 }
