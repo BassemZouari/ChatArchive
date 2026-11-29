@@ -95,6 +95,23 @@ describe("authenticated stateless MCP",()=>{
       expect((await send("tools/list",{},token,{"mcp-session-id":"untrusted"})).status).toBe(400);
       const initialized=await decode(await send("initialize",init));expect(initialized.result.protocolVersion).toBe("2025-11-25");
       const listed=await decode(await send("tools/list"));expect(listed.result.tools).toHaveLength(6);expect(events.pop()).toEqual(["tools_list",200]);
+      // Real modern MCP envelope and transport headers. Unlike the legacy
+      // handshake, the 2026-07-28 revision requires method/name cross-checks.
+      const modernVersion="2026-07-28";
+      const modernMeta={"io.modelcontextprotocol/protocolVersion":modernVersion,"io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{name:"fixture",version:"1"}};
+      const modern=(method:string,params:Record<string,unknown>={},headers:Record<string,string>={},auth:string|null=token)=>send(method,{...params,_meta:modernMeta},auth,{"mcp-protocol-version":modernVersion,"mcp-method":method,...headers});
+      const discovery=await modern("server/discover");
+      expect(discovery.status,await discovery.clone().text()).toBe(200);
+      const modernList=await modern("tools/list");
+      expect(modernList.status,await modernList.clone().text()).toBe(200);
+      expect((await decode(modernList)).result.tools).toHaveLength(6);
+      const modernCall=await modern("tools/call",{name:"archive_status",arguments:{}},{"mcp-name":"archive_status"});
+      expect(modernCall.status,await modernCall.clone().text()).toBe(200);
+      expect((await decode(modernCall)).result.structuredContent.scope).toBe("synthetic");
+      expect((await modern("tools/call",{name:"archive_status",arguments:{}},{"mcp-name":"search_messages"})).status).toBe(400);
+      expect((await modern("tools/list",{},{"mcp-method":"tools/call"})).status).toBe(400);
+      expect((await send("tools/list",{_meta:modernMeta},token,{"mcp-protocol-version":modernVersion})).status).toBe(400);
+      expect((await modern("tools/list",{},{},null)).status).toBe(401);
       observerThrows=true;
       expect((await send("tools/list")).status).toBe(200);
       expect((await send("tools/list",{},null)).status).toBe(401);

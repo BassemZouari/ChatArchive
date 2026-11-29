@@ -9,7 +9,7 @@ import path from "node:path";
 const MAX_BODY=64*1024,MAX_WIRE=512*1024;
 type Config={port:number;identity:Identity;grant:string};
 type Verify=(token:string)=>Promise<VerifiedIdentity|null>;
-export type HttpDiagnostic="host_rejected"|"origin_rejected"|"authorization_missing"|"authorization_malformed"|"grant_disabled"|"authorization_rejected"|"session_rejected"|"method_rejected"|"content_type_rejected"|"release_rejected"|"operation_refused"|"initialize"|"tools_list"|"tools_call"|"other_mcp";
+export type HttpDiagnostic="host_rejected"|"origin_rejected"|"authorization_missing"|"authorization_malformed"|"grant_disabled"|"authorization_rejected"|"session_rejected"|"method_rejected"|"content_type_rejected"|"release_rejected"|"operation_refused"|"initialize"|"server_discover"|"tools_list"|"tools_call"|"other_mcp";
 type HttpObserver=(event:HttpDiagnostic,status?:number)=>void;
 /** Bounded opt-in diagnostics; never buffer an unbounded stderr queue. */
 export function boundedDiagnostics(write:(line:string)=>boolean) {
@@ -67,7 +67,7 @@ export function createRemoteServer(service:RetrievalService,c:Config,verify:Veri
       let payload:Buffer;
       try{payload=await body(req);}catch{reply(res,413,{error:"request_limit"});return;}
       const headers=new Headers();
-      for(const name of ["content-type","accept","mcp-protocol-version"]){const value=req.headers[name];if(typeof value==="string")headers.set(name,value);}
+      for(const name of ["content-type","accept","mcp-protocol-version","mcp-method","mcp-name"]){const value=req.headers[name];if(typeof value==="string")headers.set(name,value);}
       // This read-only server offers no subscriptions. Reject batch and
       // subscription envelopes explicitly before dispatch; they cannot hold
       // the response-buffering boundary open.
@@ -85,7 +85,7 @@ export function createRemoteServer(service:RetrievalService,c:Config,verify:Veri
       const out:Record<string,string>={"cache-control":"no-store"};
       const type=response.headers.get("content-type");if(type)out["content-type"]=type;
       const method="method" in envelope?envelope.method:undefined;
-      observe(method==="initialize"?"initialize":method==="tools/list"?"tools_list":method==="tools/call"?"tools_call":"other_mcp",response.status);
+      observe(method==="initialize"?"initialize":method==="server/discover"?"server_discover":method==="tools/list"?"tools_list":method==="tools/call"?"tools_call":"other_mcp",response.status);
       res.writeHead(response.status,out);res.end(Buffer.concat(parts));
     }catch{observe("operation_refused",500);reply(res,500,{error:"operation_refused"});}
     finally{inflight--;}

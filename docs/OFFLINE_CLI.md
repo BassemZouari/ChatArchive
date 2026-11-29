@@ -114,7 +114,7 @@ Search/revision pages use offset and generation; repeat filters unchanged. Conve
 
 Limits: 64 KiB incoming framing buffer; up to 30 search/revision hits, 20 graph nodes, 5 context messages each side, 16,000 code units per anchor and 2,048 per other message excerpt. 128 KiB serialized result data cap (legacy text fallback may duplicate structured data on wire); oversized results refused. One operation at a time, concurrent calls receive BUSY. Cooperative cancellation and 30-second budget cannot preempt synchronous verification; active work is not abandoned while running. Missing or damaged evidence fails exact retrieval. Local stdio has no network listener or remote authentication. It trusts local filesystem permissions; database text is plaintext, verification uses temporary staging. See ADR 0005.
 
-## Authenticated loopback MCP candidate (preview.10)
+## Authenticated loopback MCP candidate (preview.11)
 
 A separate entry point preserves local stdio use:
 
@@ -125,3 +125,5 @@ Use absolute private configuration paths. Identity JSON fields: issuer (exact HT
 The endpoint binds 127.0.0.1; GET /healthz is process readiness, not proof of token acceptance. GET /.well-known/oauth-protected-resource/mcp advertises the dedicated issuer and chatarchive:read scope. POST /mcp requires a genuine RFC 9068 RS256 access token. All other HTTP operations except metadata and health are refused. Use an officially supported tunnel with authorization forwarding, and verify actual OAuth metadata, client registration, PKCE consent and genuine token acceptance using synthetic data before authorizing personal data. See ADR 0006.
 
 For controlled troubleshooting only, add `--diagnostics` to the HTTP entry point. Sanitized JSON events on stderr contain a timestamp, fixed event code and optional HTTP status. Emission is capped at 120 events per minute and 2,000 per process; it stops on write failure or backpressure. No tokens, claim values, raw headers, request bodies or archive text are included. Keep diagnostic output private, restart without the flag after troubleshooting, and do not interpret missing events as proof of no traffic.
+
+The HTTP adapter preserves the standard MCP-Protocol-Version, Mcp-Method and Mcp-Name transport headers for 2026-07-28 per-request envelopes. The SDK validates their consistency with the body; the adapter does not synthesize missing headers or bypass protocol checks. Legacy handshake support and all authorization requirements remain unchanged.
