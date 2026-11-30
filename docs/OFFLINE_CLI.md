@@ -100,6 +100,8 @@ Indexed discovery and status are explicitly indexed_not_reverified. Index search
 
 ## Local read-only MCP server (preview.8 candidate)
 
+For choosing direct CLI, scoped MCPorter or optional remote integration, see [Local access and deployment choices](LOCAL_ACCESS.md).
+
 The portable package includes a separate stdio entry point. Start it with Node.js 24, fixed private catalog/index directories and a declared comparison scope:
 
     node dist/offline/mcp.mjs --index INDEX --catalog CATALOG --scope personal
