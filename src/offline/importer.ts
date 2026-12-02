@@ -11,6 +11,7 @@ import { isJsonObject, stableStringify } from "../core/json";
 import { prettyJson } from "../core/serialization";
 import type { JsonValue } from "../core/types";
 import { copySources, scanSources, LIMITS, type SourceFile, type SourceKind, type SourceSelection } from "./source";
+import { canonicalDirectory, within } from "./legacy-evidence";
 
 export type ImportStatus = "valid" | "incomplete" | "invalid" | "unsupported" | "duplicate" | "conflict";
 interface RecordEvidence {
@@ -209,16 +210,18 @@ async function buildSnapshot(input: string, output: string, kind: SourceKind): P
     writeFile(path.join(output, relative), bytes, { flag: "wx", mode: 0o600 }));
 }
 
-function within(root: string, child: string): boolean {
-  const relative = path.relative(root, child);
-  return relative === "" || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative));
-}
-
-async function safePaths(input: string, output: string) {
-  const source = await realpath(input);
+/** Shared read-only preflight for explicit local imports and ingestion.
+ * Absolute and relative paths are operator inputs, never archive record data. */
+export async function validateImportPaths(input: string, output: string) {
   const inputInfo = await lstat(input);
   if (inputInfo.isSymbolicLink()) throw new Error("Source symbolic links are unsupported");
-  const target = path.resolve(await realpath(path.dirname(path.resolve(output))), path.basename(path.resolve(output)));
+  if (!(inputInfo.isFile() || inputInfo.isDirectory())) throw new Error("Expected a regular import source");
+  const source = await realpath(input);
+  const absolute = path.resolve(output);
+  const name = path.basename(absolute);
+  if (!name) throw new Error("Invalid destination");
+  const parent = await canonicalDirectory(path.dirname(absolute));
+  const target = path.join(parent, name);
   const repo = await realpath(path.resolve(import.meta.dirname, "../.."));
   if (within(repo, source) || within(source, repo) || within(repo, target) || within(target, repo)) throw new Error("Keep source and output outside the repository");
   if (within(source, target) || within(target, source)) throw new Error("Source and destination overlap");
@@ -281,7 +284,7 @@ async function requireSnapshot(target: string) {
 }
 
 async function importSnapshot(input: string, output: string, kind:SourceKind): Promise<{ manifest: OfflineManifest; unchanged: boolean }> {
-  const { source, target } = await safePaths(input, output);
+  const { source, target } = await validateImportPaths(input, output);
   try {
     await mkdir(target, { mode: 0o700 });
   } catch (error) {

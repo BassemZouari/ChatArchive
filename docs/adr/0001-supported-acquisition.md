@@ -24,3 +24,24 @@ Sources reviewed 2026-11-28:
 - https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt
 - https://openai.com/policies/eu-terms-of-use/
 - https://openai.com/policies/terms-of-use/
+
+## Reassessment 2026-12-02
+
+The current official consumer export guide continues to document the settings
+and Privacy Portal routes, up to seven days of delivery latency, and 24-hour
+settings download links. Sign in with ChatGPT explicitly does not grant
+conversation access. The API Conversations resource is for Responses API
+state; enterprise Compliance Logs require an eligible authorized enterprise
+workspace. None establishes a supported immediate bulk personal-history
+contract. Current European terms still restrict automatic/programmatic
+extraction. Preserve the independent on-demand acquisition requirement as
+unresolved; do not activate the inherited browser transport or reinterpret
+identity scopes as provider permission. The local ingest-export workflow
+composes existing offline operations after an export is supplied.
+
+Sources:
+- https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data
+- https://developers.openai.com/siwc/quickstart
+- https://developers.openai.com/api/docs/guides/conversation-state
+- https://developers.openai.com/cookbook/examples/chatgpt/compliance_api/logs_platform
+- https://openai.com/policies/eu-terms-of-use/
