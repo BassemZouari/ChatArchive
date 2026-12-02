@@ -1,4 +1,5 @@
 import { INDEX_COMMANDS, runIndex, IndexError } from "./indexed";
+import { runIngest } from "./ingest";
 import { queryOrdered } from "./ordered-query";
 import { CATALOG_COMMANDS, runCatalog } from "./catalog";
 import { HELP, QUERY_COMMANDS, runQuery, safeUsageMessage } from "./commands";
@@ -19,6 +20,8 @@ try {
     const result=await queryOrdered(input,command==="search-ordered"?{query:extra[0]!}:{id:output!,revision:extra[0]!});
     console.log(JSON.stringify(result,null,2));
     process.exitCode=command==="inspect-ordered" && !result.count?1:result.orderedStatus==="partial"?2:0;
+  } else if (command === "ingest-export") {
+    process.exitCode = await runIngest(process.argv.slice(3));
   } else if (INDEX_COMMANDS.includes(command)) {
     process.exitCode = await runIndex(command, process.argv.slice(3));
   } else if (CATALOG_COMMANDS.includes(command)) {

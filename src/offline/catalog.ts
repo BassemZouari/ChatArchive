@@ -149,7 +149,7 @@ function sameRegistration(db: DatabaseSync, saved: Snapshot, actual: Awaited<Ret
       JSON.stringify(observations(db, saved.id)) !== JSON.stringify(actual.rows))
     throw new Error("Catalog registration differs from verified snapshot");
 }
-async function register(root: string, db: DatabaseSync, location: string, scope: string) {
+export async function registerSnapshot(root: string, db: DatabaseSync, location: string, scope: string) {
   const actual = await scan(root, location, scope);
   const s = actual.snapshot;
   return transaction(db, () => {
@@ -180,7 +180,7 @@ export async function runCatalog(command: string, args: string[]): Promise<numbe
   try {
     if (command === "catalog-register") {
       if (!first || second !== "--scope" || !third || fourth !== undefined || !scopeName.test(third)) throw new Error("Explicit scope required");
-      const result = await register(root,db,first,third);
+      const result = await registerSnapshot(root,db,first,third);
       emit(result); return result.snapshot.status === "partial" ? 2 : 0;
     }
     const all = snapshots(db);

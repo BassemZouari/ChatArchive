@@ -22,6 +22,7 @@ export const HELP = [
   "  catalog-revisions CATALOG SCOPE CONVERSATION-ID",
   "  catalog-search CATALOG --query TEXT [--limit N]",
   "  catalog-inspect CATALOG SNAPSHOT-ID CONVERSATION-ID [--branch all|selected]",
+  "  ingest-export SOURCE DESTINATION --format official|pionxzh --catalog CATALOG --index INDEX --scope LABEL",
   "  import SOURCE DESTINATION",
   "  import-pionxzh JSON-FILE|FLAT-JSON-DIRECTORY DESTINATION",
   "  verify ARCHIVE",

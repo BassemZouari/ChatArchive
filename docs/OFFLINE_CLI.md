@@ -38,6 +38,38 @@ Every read verifies the entire snapshot once, then loads one source file and pro
 
 Stdout is JSON for machine-oriented commands; export writes the requested format to its file and prints a JSON summary. Stderr contains stage progress and safe errors. Exit 0 = supplied source reconciled; 2 = partial source (validated rows may still be returned); 1 = refused/failed, including missing inspected identity. Do not consume stdout as a complete result after exit 1. Ctrl+C stops the process; interrupted import/migration destinations are preserved, and interrupted export staging may require manual private cleanup. No account-wide completeness claim, no asset retrieval, no live acquisition. See the included MIT license and third-party notices.
 
+## Local export handoff
+
+For a user-supplied export, the convenience command composes existing import,
+verified catalog registration and incremental indexing. It does not request
+an export, read a signed-in account or retrieve anything over the network.
+
+    chatarchive catalog-init CATALOG
+    chatarchive index-init INDEX
+    chatarchive ingest-export EXPORT SNAPSHOT --format official --catalog CATALOG --index INDEX --scope personal
+
+Use format pionxzh only for explicitly supplied third-party JSON. All paths
+must be separate, outside the installation. Use an existing initialized
+dedicated single-scope catalog and index; the index must be unbound or bound
+to that catalog. Refuse unrelated pending registrations before import; use
+the existing index-sync command explicitly for those. Use the individual
+commands for intentionally mixed scopes. Scope is a user declaration, not
+an authenticated account identity. No automatic discovery or inferred format.
+
+The three stages are not one atomic transaction. Import preserves exact
+source bytes, registration is verified and transactional, and index sync
+commits per snapshot. If registration or indexing fails, retain the
+completed snapshot and any committed registration; rerun the same input,
+destination, scope and catalog/index after resolving the error. A damaged
+or interrupted import destination is preserved and requires a new
+destination or explicit recovery, not silent repair. Same verified input
+and destination are idempotent; a different observation needs a new path.
+Exit 0 indicates reconciliation of supplied data; 2 means partial source or
+index coverage; 1 means a stage failed (stderr identifies the last stage).
+An exit 1 can leave completed earlier stages. Account completeness remains
+unknown. Keep the original ZIP and private backups. Do not run concurrent
+writers.
+
 ## Conversation-history analysis
 
 Start with search to identify candidate conversation IDs, then inspect or export each entire matching conversation using `--unit conversations --id ID --branch all`. Do not apply a message-text filter to an export intended to contain all surrounding messages: it can exclude contextual turns. For activity in a date interval, message-mode export filters message creation time; a list/search date filter uses conversation creation and can exclude older conversations with newer activity. Use explicitly zoned ISO boundaries for local calendar dates. For example, a Berlin November 2026 interval is `--from 2026-11-01T00:00:00+01:00 --to 2026-12-01T00:00:00+01:00`. JSON preserves graph relationships, original timestamp tokens and structured parts; CSV includes nested JSON cells for these fields. Reconstruct context by parent/node identity, not row order. Timestamps are observations, not elapsed work duration.

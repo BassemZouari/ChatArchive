@@ -54,6 +54,11 @@ try {
   const catalog=path.join(data,"catalog"),index=path.join(data,"index");
   run("catalog-init",catalog);run("catalog-register",catalog,archive,"--scope","package");
   run("index-init",index);run("index-sync",index,catalog);
+  const handoff=JSON.parse(run("ingest-export",source,archive,"--format","official","--catalog",catalog,"--index",index,"--scope","package"));
+  assert.equal(handoff.importUnchanged,true);
+  assert.equal(handoff.registrationUnchanged,true);
+  assert.equal(handoff.index.added,0);
+  assert.equal(handoff.index.generation,1);
   const client=new Client({name:"portable-package-smoke",version:"1.0.0"});
   const transport=new StdioClientTransport({command:process.execPath,args:[path.join(install,"dist/offline/mcp.mjs"),"--index",index,"--catalog",catalog,"--scope","package"],cwd:root,stderr:"pipe"});
   let stderr="";transport.stderr?.on("data",chunk=>{stderr+=String(chunk);});
