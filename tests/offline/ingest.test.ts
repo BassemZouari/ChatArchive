@@ -12,7 +12,7 @@ beforeAll(()=>execFileSync(process.execPath,["scripts/build-offline.mjs"]));
 function run(code:number,...args:string[]) {
   const result=spawnSync(process.execPath,[cli,...args],{encoding:"utf8",maxBuffer:16*1024*1024});
   expect(result.status,result.stderr).toBe(code);
-  if(code===1) { expect(result.stdout).toBe(""); return; }
+  if(code===1) { expect(result.stdout).toBe(""); return result.stderr; }
   return JSON.parse(result.stdout);
 }
 async function fixture(fn:(root:string,cat:string,idx:string)=>Promise<void>) {
@@ -72,20 +72,33 @@ describe("explicit local export ingestion",()=>{
     const pending=path.join(root,"pending");
     run(0,"import",src,pending);run(0,"catalog-register",cat,pending,"--scope","synthetic");
     const prior=await tree(cat),oldIdx=await tree(idx);
-    ingest(1,src,dest,cat,idx);ingest(1,src,dest,cat,idx,"different");
+    expect(ingest(1,src,dest,cat,idx)).toContain("Unrelated pending registration; synchronize explicitly first");
+    expect(ingest(1,src,dest,cat,idx,"different")).toContain("Ingestion requires a dedicated single-scope catalog");
     expect(await tree(cat)).toEqual(prior);expect(await tree(idx)).toEqual(oldIdx);
     expect(await readdir(root)).not.toContain("snapshot");
     run(0,"index-sync",idx,cat);
     const other=path.join(root,"other-catalog");run(0,"catalog-init",other);
-    ingest(1,src,dest,other,idx);
+    expect(ingest(1,src,dest,other,idx)).toContain("Index bound to another catalog or invalid binding");
     expect(await readdir(root)).not.toContain("snapshot");
-    ingest(1,src,path.join(pending,"nested"),cat,idx);
+    expect(ingest(1,src,path.join(pending,"nested"),cat,idx)).toContain("Keep destination outside other evidence and databases");
     expect(await readdir(pending)).not.toContain("nested");
-    ingest(1,src,dest,cat,idx,"different");
+    expect(ingest(1,src,dest,cat,idx,"different")).toContain("Ingestion requires a dedicated single-scope catalog");
     expect(await readdir(root)).not.toContain("snapshot");
     const parent=path.join(root,"parent"),alias=path.join(root,"alias");
     await mkdir(parent);await symlink(parent,alias,process.platform==="win32"?"junction":"dir");
-    ingest(1,src,path.join(alias,"snapshot"),cat,idx);
+    expect(ingest(1,src,path.join(alias,"snapshot"),cat,idx)).not.toContain("Ingestion: importing");
+    expect(await readdir(parent)).toEqual([]);
+    const unregistered=path.join(root,"unregistered");
+    const fresh=await source(root,"unregistered-source",[conversationDetail({title:"Other supplied export"})]);
+    run(0,"import",fresh,unregistered);
+    const evidence=await tree(unregistered);
+    // This is not a registered location, so only the ancestor-marker guard
+    // can refuse it before the later import/register stages.
+    expect(ingest(1,src,path.join(unregistered,"nested"),cat,idx)).toContain("Keep destination outside other evidence and databases");
+    const link=path.join(root,"destination-link");
+    await symlink(unregistered,link,process.platform==="win32"?"junction":"dir");
+    expect(ingest(1,src,link,cat,idx)).not.toContain("Ingestion: importing");
+    expect(await tree(unregistered)).toEqual(evidence);
     expect(await readdir(parent)).toEqual([]);
   }),30000);
   it("preserves an unregistered copy if its exact identity is already registered elsewhere",async()=>fixture(async(root,cat,idx)=>{
@@ -94,7 +107,7 @@ describe("explicit local export ingestion",()=>{
     const copy=path.join(root,"duplicate");
     const original=await tree(dest);
     const prior=await tree(cat),oldIdx=await tree(idx);
-    ingest(1,src,copy,cat,idx);
+    expect(ingest(1,src,copy,cat,idx)).toContain("Snapshot identity already registered at another location");
     expect(run(0,"verify",copy).counts.valid).toBe(1);
     expect(await tree(copy)).toEqual(original);expect(await tree(dest)).toEqual(original);
     expect(await tree(cat)).toEqual(prior);expect(await tree(idx)).toEqual(oldIdx);
