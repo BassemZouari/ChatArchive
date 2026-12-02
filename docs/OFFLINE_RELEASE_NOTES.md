@@ -1,4 +1,4 @@
-# ChatArchive 0.2.0-preview.12 (local candidate)
+# ChatArchive 0.2.0-preview.13 (local candidate)
 
 **Technical preview — local supplied-data and synthetic validation.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
 
@@ -9,6 +9,12 @@
 - Export selected data as JSON, CSV or Markdown without replacing existing files.
 - Plan, migrate and verify supported historical legacy archive evidence separately.
 - Portable Windows and Linux launchers, bundled locked MIT and Apache-2.0 dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
+
+## Changes since preview.12
+
+- Explicit local ingest-export composes verified import, catalog registration and incremental indexing for supplied official ZIPs/directories or supported pionxzh JSON. No automatic account access or new provider transport.
+- Shared canonical import preflight rejects linked sources and destination parents, checks installation and data separation, and preserves existing evidence. Dedicated single-scope catalog/index, exact snapshot identity and independent stage commits support retry without silent relocation or overwrite.
+- No archive or index schema changes, new runtime dependencies, or remote permissions. Independent on-demand live acquisition remains unresolved.
 
 ## Changes since the local preview.8 baseline
 
