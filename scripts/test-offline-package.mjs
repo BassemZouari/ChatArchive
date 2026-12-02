@@ -27,7 +27,7 @@ try {
     await mkdir(path.dirname(target),{recursive:true});
     await writeFile(target,content,{flag:"wx"});
   }
-  assert.ok(files["LICENSE"] && files["THIRD_PARTY_NOTICES.txt"] && files["RELEASE_NOTES.md"] && files["SECURITY.md"]);
+  assert.ok(files["LICENSE"] && files["THIRD_PARTY_NOTICES.txt"] && files["RELEASE_NOTES.md"] && files["SECURITY.md"] && files["LOCAL_ACCESS.md"]);
   assert.ok(!Object.keys(files).some(name=>name.startsWith("dist/extension/")));
   const cli=path.join(install,"dist/offline/cli.mjs");
   const run=(...args)=> {
