@@ -10,7 +10,7 @@ import { normalizeConversation } from "../chatgpt/normalize";
 import { isJsonObject, stableStringify } from "../core/json";
 import { prettyJson } from "../core/serialization";
 import type { JsonValue } from "../core/types";
-import { copySources, LIMITS, type SourceFile, type SourceKind } from "./source";
+import { copySources, scanSources, LIMITS, type SourceFile, type SourceKind, type SourceSelection } from "./source";
 
 export type ImportStatus = "valid" | "incomplete" | "invalid" | "unsupported" | "duplicate" | "conflict";
 interface RecordEvidence {
@@ -63,21 +63,39 @@ export function parseConversationFile(text:string, kind:SourceKind, ranges:Recor
   return value;
 }
 const pionAcquisition = {exporter:"pionxzh/chatgpt-exporter",exporterVersion:null,attribution:"user_declared",coverage:"supplied_graphs_only"} as const;
-async function buildSnapshot(input: string, output: string, kind:SourceKind): Promise<OfflineManifest> {
-  const selection = await copySources(input, path.join(output, "source"), LIMITS, kind);
+// Bound the in-place read to the previously selected size. The same digest
+// comparison applies to copied import inputs and existing source evidence.
+async function readSelectedSource(root: string, file: SourceFile): Promise<Buffer> {
+  const filename = path.join(root, file.name);
+  const info = await lstat(filename);
+  if (!info.isFile() || info.isSymbolicLink() || info.size !== file.bytes) throw new Error("Source changed before parsing");
+  const bytes = Buffer.allocUnsafe(file.bytes);
+  let offset = 0;
+  for await (const chunk of createReadStream(filename)) {
+    if (offset + chunk.length > bytes.length) throw new Error("Source changed before parsing");
+    chunk.copy(bytes, offset);
+    offset += chunk.length;
+  }
+  if (offset !== bytes.length || digest(bytes) !== file.sha256) throw new Error("Source changed before parsing");
+  return bytes;
+}
+
+type Emit = (relative: string, bytes: Uint8Array) => void | Promise<void>;
+
+/** Reconstruct every projection and the manifest using one shared algorithm.
+ * Import writes the exact bytes; verification records their expected hashes. */
+async function reconstructSnapshot(selection: SourceSelection, sourceRoot: string, kind: SourceKind, emit: Emit): Promise<OfflineManifest> {
   const snapshotId = digest(prettyJson(kind==="official"?selection.files:{kind,files:selection.files}));
   const records: RecordEvidence[] = [];
   const sources: FileEvidence[] = [];
   const firstById = new Map<string, RecordEvidence>();
   const pathOwners = new Map<string, string>();
   let projectionBytes = 0;
-  await mkdir(path.join(output, "records"), { mode: 0o700 });
   for (const file of selection.files) {
     let source: unknown;
     let sourceText: string;
     const ranges: RecordRange[] = [];
-    const bytes = await readFile(path.join(output, "source", file.name));
-    if (digest(bytes) !== file.sha256) throw new Error("Source copy changed before parsing");
+    const bytes = await readSelectedSource(sourceRoot, file);
     try {
       sourceText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       source = parseConversationFile(sourceText, kind, ranges);
@@ -153,7 +171,7 @@ async function buildSnapshot(input: string, output: string, kind:SourceKind): Pr
       const relative = recordPath(id);
       if (pathOwners.has(relative)) throw new Error("Record path identity collision");
       pathOwners.set(relative, id);
-      await writeFile(path.join(output, relative), bytes, { flag: "wx", mode: 0o600 });
+      await emit(relative, bytes);
       row.projection = { path: relative, sha256: digest(bytes) };
     }
   }
@@ -179,8 +197,16 @@ async function buildSnapshot(input: string, output: string, kind:SourceKind): Pr
   if (Buffer.byteLength(text) > LIMITS.fileBytes) throw new Error("Manifest size limit exceeded");
   // A manifest must satisfy the same parser limits used by verification.
   strictJson(text);
-  await writeFile(path.join(output, "archive.json"), text, { flag: "wx", mode: 0o600 });
+  await emit("archive.json", Buffer.from(text));
   return manifest;
+}
+
+async function buildSnapshot(input: string, output: string, kind: SourceKind): Promise<OfflineManifest> {
+  const sourceRoot = path.join(output, "source");
+  const selection = await copySources(input, sourceRoot, LIMITS, kind);
+  await mkdir(path.join(output, "records"), { mode: 0o700 });
+  return reconstructSnapshot(selection, sourceRoot, kind, (relative, bytes) =>
+    writeFile(path.join(output, relative), bytes, { flag: "wx", mode: 0o600 }));
 }
 
 function within(root: string, child: string): boolean {
@@ -232,12 +258,14 @@ async function treeHashes(root: string): Promise<Map<string, string>> {
   return result;
 }
 
-async function compareSnapshot(candidate: string, existing: string) {
-  const left = await treeHashes(candidate);
-  const right = await treeHashes(existing);
+function compareHashes(left: Map<string, string>, right: Map<string, string>) {
   if (left.size !== right.size || [...left].some(([name, hash]) => right.get(name) !== hash)) {
     throw new Error("Existing snapshot differs or is damaged; preserved without changes. Choose a new destination.");
   }
+}
+
+async function compareSnapshot(candidate: string, existing: string) {
+  compareHashes(await treeHashes(candidate), await treeHashes(existing));
 }
 
 async function requireSnapshot(target: string) {
@@ -281,10 +309,15 @@ export async function verifyOfficial(output: string): Promise<OfflineManifest> {
   const source = path.join(realTarget, "source");
   const sourceInfo = await lstat(source);
   if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) throw new Error("Invalid source directory");
-  const temp = await mkdtemp(path.join(path.dirname(realTarget), ".chatarchive-verify-"));
-  try {
-    const manifest = await buildSnapshot(source, temp, kind);
-    await compareSnapshot(temp, realTarget);
-    return manifest;
-  } finally { await rm(temp, { recursive: true, force: true }); }
+  // Recompute the entire expected tree, not just a selected record or a
+  // trusted manifest. No temporary source copies or projections are necessary.
+  const selection = await scanSources(source, LIMITS, kind);
+  const expected = new Map<string, string>([["source/", "directory"], ["records/", "directory"]]);
+  for (const file of selection.files) expected.set("source/" + file.name, file.sha256);
+  const manifest = await reconstructSnapshot(selection, source, kind, (relative, bytes) => {
+    if (expected.has(relative)) throw new Error("Duplicate reconstructed archive path");
+    expected.set(relative, digest(bytes));
+  });
+  compareHashes(expected, await treeHashes(realTarget));
+  return manifest;
 }

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, opendir } from "node:fs/promises";
 import path from "node:path";
-import { Transform, type Readable } from "node:stream";
+import { Transform, Writable, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { crc32 } from "node:zlib";
 import { openPromise } from "yauzl";
@@ -26,8 +26,10 @@ function validateName(name: string): void {
     throw new Error("Unsafe input entry name");
   }
 }
-export async function copySources(input: string, target: string, limits = LIMITS, kind: SourceKind = "official"): Promise<SourceSelection> {
-  await mkdir(target, { mode: 0o700 });
+/** Select and hash using the same filename, size, and CRC rules for import
+ * and read-only verification. A null target discards bytes, not validation. */
+async function selectSources(input: string, target: string | null, limits: typeof LIMITS, kind: SourceKind): Promise<SourceSelection> {
+  if (target !== null) await mkdir(target, { mode: 0o700 });
   const files: SourceFile[] = [];
   const warnings = new Set<string>();
   let aggregate = 0;
@@ -70,7 +72,9 @@ export async function copySources(input: string, target: string, limits = LIMITS
         callback(null, chunk);
       },
     });
-    await pipeline(stream, bounded, createWriteStream(path.join(target, name), { flags: "wx", mode: 0o600 }));
+    await pipeline(stream, bounded, target === null
+      ? new Writable({ write(_chunk, _encoding, callback) { callback(); } })
+      : createWriteStream(path.join(target, name), { flags: "wx", mode: 0o600 }));
     if (bytes !== declared || (expectedCrc !== undefined && crc !== expectedCrc)) throw new Error("Source size or ZIP CRC mismatch");
     aggregate += bytes;
     files.push({ name, bytes, sha256: hash.digest("hex") });
@@ -152,4 +156,13 @@ export async function copySources(input: string, target: string, limits = LIMITS
   if (new Set(numbers).size !== numbers.length) throw new Error("Duplicate conversation file sequence number");
   if (numbers.some((n, i) => n !== i + 1)) warnings.add("numbered_file_sequence_gap");
   return { files, warnings: [...warnings].sort() };
+}
+
+export function copySources(input: string, target: string, limits = LIMITS, kind: SourceKind = "official"): Promise<SourceSelection> {
+  return selectSources(input, target, limits, kind);
+}
+
+/** Hash selected evidence in place without copying any source bytes. */
+export function scanSources(input: string, limits = LIMITS, kind: SourceKind = "official"): Promise<SourceSelection> {
+  return selectSources(input, null, limits, kind);
 }
