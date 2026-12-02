@@ -1,4 +1,4 @@
-# ChatArchive 0.2.0-preview.8 (local candidate)
+# ChatArchive 0.2.0-preview.12 (local candidate)
 
 **Technical preview — local supplied-data and synthetic validation.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
 
@@ -10,7 +10,13 @@
 - Plan, migrate and verify supported historical legacy archive evidence separately.
 - Portable Windows and Linux launchers, bundled locked MIT and Apache-2.0 dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
 
-## Changes since preview.7
+## Changes since the local preview.8 baseline
+
+- Verify official and pionxzh snapshots in place, reconstructing all expected file hashes and comparing the complete existing tree without temporary snapshot writes. Snapshot formats, exact retrieval semantics and legacy verification remain unchanged.
+- Prefer direct CLI or scoped stdio MCP access. Include local access guidance in the portable package. No remote HTTP adapter or new authentication dependency is included.
+- Preview.9 through preview.11 were experimental remote candidates; preview.12 continues the local-first main branch. No public release or live acquisition is implied.
+
+## Earlier preview.8 changes
 
 - Local read-only MCP stdio server using official TypeScript SDK v2.4.0. Six bounded, scope-isolated tools for status, discovery, revisions, exact message/context and paginated conversation retrieval. Explicit cached versus reverified provenance. Portable package includes pinned SDK/core (Apache-2.0) and Zod (MIT) with licenses. No remote endpoint or archive mutations.
 
