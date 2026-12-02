@@ -21,10 +21,16 @@ export function within(root: string, child: string): boolean {
   const rel = path.relative(root, child);
   return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
 }
-export async function externalDirectory(input: string): Promise<string> {
+/** Canonicalize an explicitly selected existing directory without permitting a
+ * final-component link. Callers must check the actual data path for overlap
+ * with the installation; a destination parent may also contain the install. */
+export async function canonicalDirectory(input: string): Promise<string> {
   const info = await lstat(input);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Expected a regular directory");
-  const root = await realpath(input);
+  return realpath(input);
+}
+export async function externalDirectory(input: string): Promise<string> {
+  const root = await canonicalDirectory(input);
   await checkOutsideRepo(root);
   return root;
 }

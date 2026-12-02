@@ -49,7 +49,10 @@ an export, read a signed-in account or retrieve anything over the network.
     chatarchive ingest-export EXPORT SNAPSHOT --format official --catalog CATALOG --index INDEX --scope personal
 
 Use format pionxzh only for explicitly supplied third-party JSON. All paths
-must be separate, outside the installation. Use an existing initialized
+must be separate, outside the installation. Explicit local CLI paths are
+selected by the trusted operating-system user, not by archive content or a
+remote caller. The shared import preflight rejects linked sources and
+linked destination parents, canonicalizes locations, and checks overlap. Use an existing initialized
 dedicated single-scope catalog and index; the index must be unbound or bound
 to that catalog. Refuse unrelated pending registrations before import; use
 the existing index-sync command explicitly for those. Use the individual
@@ -66,7 +69,11 @@ destination or explicit recovery, not silent repair. Same verified input
 and destination are idempotent; a different observation needs a new path.
 Exit 0 indicates reconciliation of supplied data; 2 means partial source or
 index coverage; 1 means a stage failed (stderr identifies the last stage).
-An exit 1 can leave completed earlier stages. Account completeness remains
+An exit 1 can leave completed earlier stages. If the same snapshot identity
+is already registered at another location, the new copy is preserved but
+registration is refused. Reuse the registered path; never silently relocate
+or delete evidence. Catalog capacity or registration failures can likewise
+leave a verified, unregistered snapshot. Account completeness remains
 unknown. Keep the original ZIP and private backups. Do not run concurrent
 writers.
 

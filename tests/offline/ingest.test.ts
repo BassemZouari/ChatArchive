@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -83,6 +83,22 @@ describe("explicit local export ingestion",()=>{
     expect(await readdir(pending)).not.toContain("nested");
     ingest(1,src,dest,cat,idx,"different");
     expect(await readdir(root)).not.toContain("snapshot");
+    const parent=path.join(root,"parent"),alias=path.join(root,"alias");
+    await mkdir(parent);await symlink(parent,alias,process.platform==="win32"?"junction":"dir");
+    ingest(1,src,path.join(alias,"snapshot"),cat,idx);
+    expect(await readdir(parent)).toEqual([]);
+  }),30000);
+  it("preserves an unregistered copy if its exact identity is already registered elsewhere",async()=>fixture(async(root,cat,idx)=>{
+    const src=await source(root,"export",[conversationDetail()]),dest=path.join(root,"snapshot");
+    const result=ingest(0,src,dest,cat,idx);
+    const copy=path.join(root,"duplicate");
+    const original=await tree(dest);
+    const prior=await tree(cat),oldIdx=await tree(idx);
+    ingest(1,src,copy,cat,idx);
+    expect(run(0,"verify",copy).counts.valid).toBe(1);
+    expect(await tree(copy)).toEqual(original);expect(await tree(dest)).toEqual(original);
+    expect(await tree(cat)).toEqual(prior);expect(await tree(idx)).toEqual(oldIdx);
+    expect(ingest(0,src,dest,cat,idx)).toMatchObject({snapshotId:result.snapshotId,importUnchanged:true,registrationUnchanged:true,index:{added:0,generation:1}});
   }),30000);
   it("preserves a completed snapshot and its pending registration when index synchronization fails transactionally",async()=>fixture(async(root,cat,idx)=>{
     const src=await source(root,"export",[conversationDetail()]),dest=path.join(root,"snapshot");
