@@ -4,6 +4,35 @@
 
 ChatArchive is an independently maintained, pre-release local conversation archiving project. Its inherited Manifest V3 extension is retained for archive compatibility and synthetic development tests. No live export, completeness, or security guarantee is made.
 
+## At a glance
+
+**Technical preview** · TypeScript and Node.js 24 · Local-first processing · MIT
+
+[Offline CLI](docs/OFFLINE_CLI.md) | [Architecture](docs/ARCHITECTURE.md) | [Privacy model](docs/PRIVACY.md) | [CI](https://github.com/bassemzouari/ChatArchive/actions/workflows/ci.yml)
+
+The offline interface separates acquisition from archive processing: supply an export locally, preserve source evidence, and build inspectable derived records without signing in or contacting the provider.
+
+| Capability | Engineering approach |
+| --- | --- |
+| Import | Read supported local conversation exports and validated legacy snapshots. |
+| Preserve | Retain source evidence and graph structure, with explicit provenance and hashes. |
+| Verify | Reconcile archive records against supplied evidence without claiming account-wide completeness. |
+| Retrieve | Search and inspect local records, and generate CSV, JSON or Markdown exports. |
+
+### Offline processing model
+
+~~~mermaid
+flowchart LR
+    A["User-supplied export"] --> B["Offline importer"]
+    B --> C["Preserved source evidence"]
+    C --> D["Derived archive and indexes"]
+    C --> E["Validation"]
+    D --> E
+    D --> F["Local queries and exports"]
+~~~
+
+This is a conceptual view of the offline product, not a live acquisition workflow. The verification scope and supported formats are documented in the offline CLI guide.
+
 ## Supported acquisition direction
 
 ChatArchive accepts locally supplied pionxzh/chatgpt-exporter JSON via the explicit import-pionxzh command. It does not install or operate that exporter, authenticate, or make provider requests. Official exports are an optional alternative: request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. A source-build offline importer is available for supported conversation JSON formats; see [offline import](docs/OFFLINE_IMPORT.md). It is a pre-release candidate. The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
