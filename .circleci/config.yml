@@ -1,0 +1,63 @@
+version: 2.1
+jobs:
+  public-windows-check:
+    machine:
+      image: windows-server-2022-gui:2026.10.2
+    resource_class: windows.medium
+    steps:
+      - checkout
+      - run:
+          name: Verify native Windows resources and pinned public source
+          shell: powershell.exe
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $os = Get-CimInstance Win32_OperatingSystem
+            $cpu = Get-CimInstance Win32_ComputerSystem
+            Write-Host "CI_PILOT_OS=$($os.Caption)"
+            Write-Host "CI_PILOT_ARCH=$env:PROCESSOR_ARCHITECTURE"
+            Write-Host "CI_PILOT_CPU=$($cpu.NumberOfLogicalProcessors)"
+            Write-Host "CI_PILOT_RAM_BYTES=$($cpu.TotalPhysicalMemory)"
+            Write-Host "CI_PILOT_DISK_FREE_BYTES=$((Get-PSDrive C).Free)"
+            if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Unexpected architecture' }
+            $parent = git rev-parse HEAD^
+            if ($LASTEXITCODE -ne 0 -or $parent -ne 'a31f2334c097f1a8bd1fe2e9d55b275c8ed90209') { throw 'Unexpected source revision' }
+            git rev-parse HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'Git revision failed' }
+      - run:
+          name: Pinned toolchain and existing engineering checks
+          shell: powershell.exe
+          no_output_timeout: 10m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $ProgressPreference = 'SilentlyContinue'
+            $root = Join-Path $env:TEMP 'chatarchive-ci-node-24.19.0'
+            if (Test-Path $root) { throw 'Unexpected existing toolchain directory' }
+            New-Item -ItemType Directory -Path $root | Out-Null
+            $zip = Join-Path $root 'node.zip'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://nodejs.org/dist/v24.19.0/node-v24.19.0-win-x64.zip' -OutFile $zip -TimeoutSec 120
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '57f71ab3652e797d84acddc79c81cc9ff1c6ddb2a1974cdb83f00fee9bff4c73') { throw 'Node archive hash mismatch' }
+            Expand-Archive -LiteralPath $zip -DestinationPath $root
+            $bin = Join-Path $root 'node-v24.19.0-win-x64'
+            $env:PATH = "$bin;$env:PATH"
+            if ((node --version) -ne 'v24.19.0') { throw 'Node mismatch' }
+            if ((npm.cmd --version) -ne '11.17.0') { throw 'npm mismatch' }
+            node --version
+            npm.cmd --version
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            npm.cmd ci --ignore-scripts
+            if ($LASTEXITCODE -ne 0) { throw 'Locked install failed' }
+            npm.cmd run check
+            if ($LASTEXITCODE -ne 0) { throw 'Project check failed' }
+            node --test scripts/privacy-check.test.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Privacy regression failed' }
+            npm.cmd run privacy:check -- --index
+            if ($LASTEXITCODE -ne 0) { throw 'Index privacy check failed' }
+            Write-Host "CI_PILOT_CHECK_SECONDS=$([Math]::Round($sw.Elapsed.TotalSeconds,2))"
+            Write-Host 'CIRCLECI-WINDOWS-CHATARCHIVE-CHECK-PASS'
+workflows:
+  scoped-public-qualification:
+    jobs:
+      - public-windows-check:
+          filters:
+            branches:
+              only: ci/circleci-pilot-20261206
