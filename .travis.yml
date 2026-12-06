@@ -1,0 +1,31 @@
+os: linux
+dist: jammy
+arch: amd64
+language: node_js
+node_js: '24.19.0'
+if: type = push AND branch = "ci/travis-pilot-20261206"
+branches:
+  only:
+    - ci/travis-pilot-20261206
+git:
+  depth: false
+cache: false
+before_install:
+  - test "$(uname -m)" = x86_64
+  - test "$(git rev-parse HEAD^)" = a31f2334c097f1a8bd1fe2e9d55b275c8ed90209
+  - test "$(node --version)" = v24.19.0
+  - test "$(npm --version)" = 11.17.0
+  - uname -sm
+  - nproc
+  - free -b
+  - df -B1 .
+install:
+  - npm ci --ignore-scripts
+script:
+  - npm run check
+  - node --test scripts/privacy-check.test.mjs
+  - npm run privacy:check -- --index
+after_success:
+  - echo TRAVIS-LINUX-CHATARCHIVE-CHECK-PASS
+notifications:
+  email: false
