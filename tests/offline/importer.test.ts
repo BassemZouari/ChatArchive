@@ -19,6 +19,28 @@ async function directory(root: string, data: unknown, name = "conversations.json
   return source;
 }
 describe("official offline snapshots", () => {
+  it("accepts contiguous zero-based official export shards but detects a missing shard", async () => fixture(async root => {
+    const source = await directory(root, [conversationDetail()], "conversations-000.json");
+    await writeFile(path.join(source, "conversations-001.json"), JSON.stringify([conversationDetail({ id: "second" })]));
+    const result = await importOfficial(source, path.join(root, "zero-based"));
+    expect(result.manifest.sourceWarnings).toEqual([]);
+    expect(result.manifest.counts.valid).toBe(2);
+    await writeFile(path.join(source, "conversations-003.json"), "[]");
+    expect((await importOfficial(source, path.join(root, "gap"))).manifest.sourceWarnings).toContain("numbered_file_sequence_gap");
+  }));
+
+  it("reconstructs absent child edges in parent-only official graphs while preserving source bytes", async () => fixture(async root => {
+    const raw = conversationDetail();
+    const mapping = Object.fromEntries(Object.entries(raw.mapping).map(([id, { children, ...node }]) => [id, node]));
+    const source = await directory(root, [{ ...raw, mapping }]);
+    const output = path.join(root, "snapshot");
+    const result = await importOfficial(source, output);
+    expect(result.manifest.counts.valid).toBe(1);
+    expect(result.manifest.records[0]?.findings).toContain("children_derived_from_parent");
+    expect(await readFile(path.join(output, "source", "conversations.json"))).toEqual(await readFile(path.join(source, "conversations.json")));
+    expect(await verifyOfficial(output)).toEqual(result.manifest);
+  }));
+
   it("imports exact source bytes, scoped IDs, branches and timestamps; reruns unchanged", async () => fixture(async root => {
     const raw = conversationDetail();
     const conversation = { ...raw, create_time: "2026-01-02T12:00:00.123456+01:00", extra: { future: true } };
