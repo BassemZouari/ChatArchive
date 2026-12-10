@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import { describe, expect, it } from "vitest";
-import { importOfficial, recordPath, strictJson, verifyOfficial } from "../../src/offline/importer";
+import { importOfficial, importPionxzh, recordPath, strictJson, verifyOfficial } from "../../src/offline/importer";
 import { copySources, LIMITS } from "../../src/offline/source";
 import { conversationDetail } from "../fixtures/chatgpt";
 
@@ -19,6 +19,63 @@ async function directory(root: string, data: unknown, name = "conversations.json
   return source;
 }
 describe("official offline snapshots", () => {
+  it("accepts contiguous zero-based official export shards but detects a missing shard", async () => fixture(async root => {
+    const source = await directory(root, [conversationDetail()], "conversations-000.json");
+    await writeFile(path.join(source, "conversations-001.json"), JSON.stringify([conversationDetail({ id: "second" })]));
+    const result = await importOfficial(source, path.join(root, "zero-based"));
+    expect(result.manifest.sourceWarnings).toEqual([]);
+    expect(result.manifest.counts.valid).toBe(2);
+    await writeFile(path.join(source, "conversations-003.json"), "[]");
+    expect((await importOfficial(source, path.join(root, "gap"))).manifest.sourceWarnings).toContain("numbered_file_sequence_gap");
+  }));
+
+  it("reconstructs absent child edges in parent-only official graphs while preserving source bytes", async () => fixture(async root => {
+    const raw = conversationDetail();
+    const mapping = Object.fromEntries(Object.entries(raw.mapping).map(([id, { children, ...node }]) => [id, node]));
+    const source = await directory(root, [{ ...raw, mapping }]);
+    const output = path.join(root, "snapshot");
+    const result = await importOfficial(source, output);
+    expect(result.manifest.counts.valid).toBe(1);
+    expect(result.manifest.records[0]?.findings).toContain("children_derived_from_parent");
+    expect(await readFile(path.join(output, "source", "conversations.json"))).toEqual(await readFile(path.join(source, "conversations.json")));
+    expect(await verifyOfficial(output)).toEqual(result.manifest);
+  }));
+
+  it("does not accept damaged parent-only graphs, mixed child encodings or parent-only third-party records", async () => fixture(async root => {
+    const raw = conversationDetail();
+    const parentOnly = (edit: (mapping: Record<string, Record<string, unknown>>) => void) => {
+      const mapping = Object.fromEntries(Object.entries(raw.mapping).map(([id, { children: _children, ...node }]) => [id, { ...node }])) as Record<string, Record<string, unknown>>;
+      edit(mapping);
+      return { ...raw, mapping };
+    };
+    const cases = {
+      dangling: parentOnly(m => { m["user-1"]!.parent = "missing-node"; }),
+      selfParent: parentOnly(m => { m["user-1"]!.parent = "user-1"; }),
+      twoRoots: parentOnly(m => { m["user-1"]!.parent = null; }),
+      mixed: { ...raw, mapping: { ...raw.mapping, "assistant-1": parentOnly(() => undefined).mapping["assistant-1"] } },
+    };
+    for (const [name, record] of Object.entries(cases)) {
+      const result = await importOfficial(await directory(path.join(root, name), [record]), path.join(root, name + "-snapshot"));
+      expect(result.manifest.counts.valid, name).toBe(0);
+    }
+    const source = path.join(root, "pionxzh");
+    await mkdir(source);
+    await writeFile(path.join(source, "conversation.json"), JSON.stringify(parentOnly(() => undefined)));
+    expect((await importPionxzh(source, path.join(root, "pionxzh-snapshot"))).manifest.counts.valid).toBe(0);
+  }));
+
+  it("keeps source mapping order for derived sibling lists", async () => fixture(async root => {
+    const raw = conversationDetail();
+    const { children: _children, ...user } = raw.mapping["user-1"]!;
+    const branch = (id: string) => ({ ...user, id, parent: "root-1", message: { ...user.message!, id: "message-" + id } });
+    const mapping = { "root-1": { id: "root-1", message: null, parent: null }, "user-z": branch("user-z"), "user-a": branch("user-a") };
+    const output = path.join(root, "snapshot");
+    const result = await importOfficial(await directory(root, [{ ...raw, current_node: "user-a", mapping }]), output);
+    expect(result.manifest.counts.valid).toBe(1);
+    const projection = await readFile(path.join(output, recordPath("conversation-1")), "utf8");
+    expect(projection).toMatch(/"childIds":\s*\[\s*"user-z",\s*"user-a"\s*\]/);
+  }));
+
   it("imports exact source bytes, scoped IDs, branches and timestamps; reruns unchanged", async () => fixture(async root => {
     const raw = conversationDetail();
     const conversation = { ...raw, create_time: "2026-01-02T12:00:00.123456+01:00", extra: { future: true } };
