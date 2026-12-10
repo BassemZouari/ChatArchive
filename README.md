@@ -21,15 +21,10 @@ The offline interface separates acquisition from archive processing: supply an e
 
 ### Offline processing model
 
-~~~mermaid
-flowchart LR
-    A["User-supplied export"] --> B["Offline importer"]
-    B --> C["Preserved source evidence"]
-    C --> D["Derived archive and indexes"]
-    C --> E["Validation"]
-    D --> E
-    D --> F["Local queries and exports"]
-~~~
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/offline-processing-dark.svg">
+  <img src="docs/assets/readme/offline-processing-light.svg" alt="Offline import preserves source evidence, derives archive and indexes, validates both, and supports local queries and exports from the derived archive.">
+</picture>
 
 This is a conceptual view of the offline product, not a live acquisition workflow. The verification scope and supported formats are documented in the offline CLI guide.
 
