@@ -14,6 +14,8 @@ ChatArchive works offline with exports you supply. It never signs in or retrieve
 
 ## Quick start
 
+**Try without personal data:** [Run the synthetic example](examples/README.md) to import, verify and search three fictional conversations before requesting your own export.
+
 1. Request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data). Keep the original ZIP private.
 2. Install Node.js 24, then download the [portable ZIP and checksum](https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0). [Verify the SHA-256](docs/OFFLINE_RELEASE_NOTES.md#verify-and-install) before extracting it into a private application directory.
 3. In the extracted application directory, run the three commands below. Replace the paths and search term. Use separate paths under an existing private directory.

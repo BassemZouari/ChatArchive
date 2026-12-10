@@ -1,0 +1,83 @@
+[
+  {
+    "id": "demo-archive",
+    "title": "Synthetic archival example",
+    "create_time": 1700000001,
+    "update_time": 1700000002,
+    "current_node": "node-demo-archive",
+    "mapping": {
+      "node-demo-archive": {
+        "id": "node-demo-archive",
+        "parent": null,
+        "children": [],
+        "message": {
+          "id": "message-demo-archive",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1700000001,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Archive integrity is verified against the supplied source."
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "demo-search",
+    "title": "Synthetic search example",
+    "create_time": 1700000002,
+    "update_time": 1700000003,
+    "current_node": "node-demo-search",
+    "mapping": {
+      "node-demo-search": {
+        "id": "node-demo-search",
+        "parent": null,
+        "children": [],
+        "message": {
+          "id": "message-demo-search",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1700000002,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Archive integrity and local provenance are useful."
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "demo-unrelated",
+    "title": "Synthetic unrelated example",
+    "create_time": 1700000003,
+    "update_time": 1700000004,
+    "current_node": "node-demo-unrelated",
+    "mapping": {
+      "node-demo-unrelated": {
+        "id": "node-demo-unrelated",
+        "parent": null,
+        "children": [],
+        "message": {
+          "id": "message-demo-unrelated",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1700000003,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "A small fictional example about scheduling."
+            ]
+          }
+        }
+      }
+    }
+  }
+]
