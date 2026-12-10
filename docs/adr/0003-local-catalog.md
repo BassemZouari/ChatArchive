@@ -1,6 +1,6 @@
 # ADR 0003: Local snapshot catalog and revision observations
 
-Status: proposed (preview.6 candidate).
+Status: accepted; released in 0.2.0 (proposed in preview.6).
 
 ## Context
 

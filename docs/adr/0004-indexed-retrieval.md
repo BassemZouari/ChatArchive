@@ -1,6 +1,6 @@
 # ADR 0004: Derived full-text discovery and verified retrieval
 
-Status: proposed (preview.7).
+Status: accepted; released in 0.2.0 (proposed in preview.7).
 
 ## Context and decision
 

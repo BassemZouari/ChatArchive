@@ -37,7 +37,7 @@ try {
   };
   assert.equal(run("--version").trim(),match[1]);
   const launcher=process.platform==="win32"
-    ? execFileSync("cmd.exe",["/d","/c","chatarchive.cmd","--version"],{cwd:install,encoding:"utf8"})
+    ? execFileSync("cmd.exe",["/d","/c",".\\chatarchive.cmd","--version"],{cwd:install,encoding:"utf8"})
     : execFileSync("sh",["chatarchive.sh","--version"],{cwd:install,encoding:"utf8"});
   assert.equal(launcher.trim(),match[1]);
   const source=path.join(root,"synthetic.zip"), archive=path.join(root,"archive");

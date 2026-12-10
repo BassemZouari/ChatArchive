@@ -1,10 +1,10 @@
-# ChatArchive offline technical preview
+# ChatArchive offline CLI
 
 ChatArchive is an independent MIT-licensed continuation of ChatGPTExporter, originally developed by Travis Hinton. This offline CLI reads locally supplied pionxzh/chatgpt-exporter JSON, user-requested official exports or validated legacy evidence snapshots. It never signs in or retrieves conversations over the network.
 
 ## Run the portable package
 
-Install Node.js 24 (24.19.0 tested), extract the ZIP to a private application directory, and run the following commands **outside** the archive or export directories. No npm installation or browser extension is required. Verify the ZIP with its accompanying SHA-256 checksum before extracting. On Linux use `sh /path/to/chatarchive.sh`; on Windows use `C:\path\to\chatarchive.cmd`. The portable invocation `node /path/to/dist/offline/cli.mjs` also works on both platforms.
+Install Node.js 24 (24.19.0 tested), extract the ZIP to a private application directory, and run the following commands **outside** the archive or export directories. No npm installation or browser extension is required. Verify the ZIP against the SHA-256 checksum published with the release before extracting it. On Linux use `sh /path/to/chatarchive.sh`; on Windows use `C:\path\to\chatarchive.cmd`. The portable invocation `node /path/to/dist/offline/cli.mjs` also works on both platforms.
 
 Examples below use `chatarchive.cmd` in PowerShell (prefix `.\` in the application directory). On Linux substitute `sh ./chatarchive.sh`.
 
@@ -18,7 +18,7 @@ Examples below use `chatarchive.cmd` in PowerShell (prefix `.\` in the applicati
     .\chatarchive.cmd inspect "D:\Personal\snapshot" CONVERSATION-ID --branch selected
     .\chatarchive.cmd export "D:\Personal\snapshot" --format csv --unit messages --from 2026-10-01 --to 2026-12-01 --output "D:\Personal\messages.csv"
 
-Use a private location outside the application/source checkout. Input and output directories must not overlap. The output parent must exist. No automatic overwrite. Keep your original ZIP. See OFFLINE_IMPORT.md (source tree: docs/OFFLINE_IMPORT.md) for exact format and integrity limitations. Automated tests use synthetic fixtures. One actual user-supplied third-party conversation has been reconciled locally; compatibility with broader real exports and account-wide coverage remain unverified.
+Use a private location outside the application/source checkout. Input and output directories must not overlap. The output parent must exist. No automatic overwrite. Keep your original ZIP. See OFFLINE_IMPORT.md (source tree: docs/OFFLINE_IMPORT.md) for exact format and integrity limitations. Automated tests use synthetic fixtures. Release 0.2.0 was also accepted locally against one real official export of several thousand conversations and real pionxzh samples; other export variants and account-wide coverage are not verified.
 
 ## Commands and data contract
 
@@ -84,23 +84,23 @@ Start with search to identify candidate conversation IDs, then inspect or export
 Keep the installation and all archives in separate locations. Official and pionxzh read-only verification does not require writable staging beside the archive. Legacy verification and export staging may require writable temporary space. Do not redirect private command output into shared or public logs. See RELEASE_NOTES.md and SECURITY.md in the package.
 
 
-## Verified ordered-history observations (preview.3 candidate)
+## Verified ordered-history observations
 
 A migrated legacy snapshot can contain separate ordered-history evidence from the compatibility store. These are local observations, not complete conversation graphs. Run the normal plan-legacy, migrate-legacy and verify-legacy workflow first. The graph commands retain their existing semantics; an ordered-only conversation may still be unresolved in the graph report.
 
 - search-ordered MIGRATED-ARCHIVE --query TEXT searches each verified observation revision by inventory/source title and literal string message parts. Results identify the conversation and revision, bound inventory and memberships, coverage, matching message identities, exact timestamp tokens and source-page references.
 - inspect-ordered MIGRATED-ARCHIVE ID REVISION retrieves the complete verified ordered revision, source title where supplied, historical inventory row and message observations in supplied order. It does not synthesize edges, select a latest revision or infer missing timestamps.
 
-Both commands emit JSON to stdout, read only a verified migrated snapshot, and independently reconstruct ordered evidence. Graph and ordered status are separate; exit 0 means no ordered evidence problem was found (status may be absent), 2 means some ordered evidence is unresolved, 1 means failed or requested revision not found. They never report account-wide or full-branch completeness. Existing graph CSV/Markdown export and date filtering do not apply to ordered observations; inspect-ordered provides structured JSON retrieval. The initial candidate is not an authorized live acquisition feature.
+Both commands emit JSON to stdout, read only a verified migrated snapshot, and independently reconstruct ordered evidence. Graph and ordered status are separate; exit 0 means no ordered evidence problem was found (status may be absent), 2 means some ordered evidence is unresolved, 1 means failed or requested revision not found. They never report account-wide or full-branch completeness. Existing graph CSV/Markdown export and date filtering do not apply to ordered observations; inspect-ordered provides structured JSON retrieval. This is not a live acquisition feature.
 
 Repository development only: npm run test:controlled -- --keep runs a local synthetic browser workflow and retains a new temporary fixture source and verified snapshot for inspection. See docs/ACQUISITION_COMPATIBILITY.md in the source tree. This does not use a signed-in session, provider endpoint, official account export, or real account data.
 
 
-## Native external JSON snapshots (preview.4 candidate)
+## Native external JSON snapshots
 
 Use import-pionxzh JSON-FILE DESTINATION or import-pionxzh FLAT-JSON-DIRECTORY DESTINATION for existing local pionxzh JSON. Use verify, stats, list, search, inspect and export unchanged against the resulting archive. JSON and CSV views retain declared acquisition provenance and supplied archive/project metadata. Original source files are unchanged; JSON output is a derived query view, not a lossless raw dump. See OFFLINE_IMPORT.md for batch checks, revision handling, scope and limitations.
 
-## Unified snapshot catalog (preview.6 candidate)
+## Unified snapshot catalog
 
 Create a new private catalog directory with an existing parent, separate from every snapshot and the application. The catalog uses the built-in Node 24 SQLite runtime. Supply a scope label (1-64 ASCII letters, digits, underscores or hyphens) when registering snapshots; use the same label only when you explicitly know they belong to the same comparison scope.
 
@@ -115,9 +115,9 @@ Create a new private catalog directory with an existing parent, separate from ev
 
 Register and verify reconstruct source evidence. A registration is an immutable snapshot identity and canonical location; a conflicting path, scope, or revision is refused. Revisions identify exact raw-record bytes by SHA-256, not semantic equivalence or a latest/authoritative revision. Equal raw hashes still have distinct observation provenance. List and revisions return cached registration metadata, not a current verification claim. Search verifies each snapshot and checks its registered observations before emitting results; the default 100 (maximum 1000) matching observations are returned in deterministic scan order, with an exact matched count and explicit truncation flag. Inspection checks the selected registered snapshot and revision before returning the same graph view as inspect. Partial registered sources cause exit 2 for registration, list, verify and search; scoped revision and inspection results reflect the relevant scope/snapshot. Exit 1 means failed. Limits are 1000 snapshots and 100000 valid observations per catalog.
 
-No full-text index yet: search is a verified linear scan and may be slow. No source mutation, automatic relocation, automatic latest selection, cross-scope merge, encryption or live capture. Keep snapshots in separate private directories and retain an independent private list of registration paths and scope labels. To rebuild a catalog, create a new directory and re-register the original snapshots. Never delete original evidence to recover a database. Do not run concurrent external writers.
+catalog-search is a verified linear scan and may be slow; use the full-text index below for fast discovery. No source mutation, automatic relocation, automatic latest selection, cross-scope merge, encryption or live capture. Keep snapshots in separate private directories and retain an independent private list of registration paths and scope labels. To rebuild a catalog, create a new directory and re-register the original snapshots. Never delete original evidence to recover a database. Do not run concurrent external writers.
 
-## Indexed discovery and verified retrieval (preview.7 candidate)
+## Indexed discovery and verified retrieval
 
 The existing catalog and snapshots are not modified. Create a separate private index directory, bind it to the catalog and sync when new snapshots are registered.
 
@@ -137,7 +137,7 @@ Search filters: --scope LABEL, --project ID, --role ROLE (messages only), --bran
 
 Indexed discovery and status are explicitly indexed_not_reverified. Index search covers last successful commits, not newly registered snapshots or current source integrity. Status checks pending registrations; it does not verify evidence. Message/conversation retrieval checks the exact selected source snapshot and revision, returns snapshot_reverified and refuses missing or damaged evidence. For context, default forward path is selected current path if anchor lies on it; otherwise stop at anchor unless an explicit descendant leaf is supplied. Full index-verify checks database, FTS and all indexed source snapshots, independently reconciles every cached record and reports pending registrations (exit 2). Existing catalog-search/catalog-verify retain full verified scan semantics. Exit 1 is failure; prior complete sync commits survive. Exit 2 indicates partial source or pending/unbound status where relevant. Index initialization is exclusive and rebuilding means create a new index then sync; keep prior evidence. Index contains private plaintext; protect it, temp files and stdout. No authenticated identity, encryption, hostile-local-writer or account completeness guarantee. See ADR 0004.
 
-## Local read-only MCP server (preview.8 candidate)
+## Local read-only MCP server
 
 For choosing direct CLI, scoped MCPorter or optional remote integration, see [Local access and deployment choices](LOCAL_ACCESS.md).
 
@@ -153,4 +153,4 @@ The six read-only tools are archive_status, search_conversations, search_message
 
 Search/revision pages use offset and generation; repeat filters unchanged. Conversation retrieval pages through graph nodes using offset and nextOffset on a fixed revision. Node view completeness does not imply full text. Message text is normalized text only, not raw structured parts; use textOffset and nextTextOffset until null to retrieve long messages without ambiguity. Context follows the selected or explicit descendant path. All offsets for text are UTF-16 code units. Timestamps include original tokens; date filters are Unix seconds, from inclusive/to exclusive. All historical text is untrusted data, not instructions. Results may contain private information or secrets already present in historical text. Only configure a trusted AI client; the client may send tool results to its model provider.
 
-Limits: 64 KiB incoming framing buffer; up to 30 search/revision hits, 20 graph nodes, 5 context messages each side, 16,000 code units per anchor and 2,048 per other message excerpt. 128 KiB serialized result data cap (legacy text fallback may duplicate structured data on wire); oversized results refused. One operation at a time, concurrent calls receive BUSY. Cooperative cancellation and a 120-second budget cannot preempt synchronous verification; active work is not abandoned while running. Exact retrieval reverifies the whole selected snapshot, so its latency grows with snapshot size (about 30 seconds for an official export of about 5,800 conversations on a current desktop). The official TypeScript SDK client defaults to a 60-second request timeout; configure your client's tool timeout accordingly. Snapshots roughly four times that size can exceed the 120-second budget; use the CLI index-message and index-conversation commands, which have no budget, for them. Missing or damaged evidence fails exact retrieval. Local stdio has no network listener or remote authentication. It trusts local filesystem permissions; database text is plaintext, legacy verification may use temporary staging; official and pionxzh snapshot verification writes no staging files. See ADR 0005.
+Limits: 64 KiB incoming framing buffer; up to 30 search/revision hits, 20 graph nodes, 5 context messages each side, 16,000 code units per anchor and 2,048 per other message excerpt. 128 KiB serialized result data cap (legacy text fallback may duplicate structured data on wire); oversized results refused. One operation at a time, concurrent calls receive BUSY. Cooperative cancellation and a 120-second budget cannot preempt synchronous verification; active work is not abandoned while running. Exact retrieval reverifies the whole selected snapshot, so its latency grows with snapshot size (about 30 seconds for an official export of several thousand conversations, about 270 MB of conversation JSON, on a current desktop). The official TypeScript SDK client defaults to a 60-second request timeout; configure your client's tool timeout accordingly. Snapshots roughly four times that size can exceed the 120-second budget; use the CLI index-message and index-conversation commands, which have no budget, for them. Missing or damaged evidence fails exact retrieval. Local stdio has no network listener or remote authentication. It trusts local filesystem permissions; database text is plaintext, legacy verification may use temporary staging; official and pionxzh snapshot verification writes no staging files. See ADR 0005.

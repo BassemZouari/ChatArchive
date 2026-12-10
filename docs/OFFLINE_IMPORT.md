@@ -8,7 +8,7 @@ From the repository root, with the pinned toolchain and locked dependencies:
     node dist/offline/cli.mjs import "PATH-TO-EXPORT.zip" "NEW-SNAPSHOT-DIRECTORY"
     node dist/offline/cli.mjs verify "SNAPSHOT-DIRECTORY"
 
-An extracted directory is also accepted. Input and output must be outside the repository, not overlap, and the destination parent must exist. Use a private local directory and retain the original export. This source-build CLI is not a packaged end-user release.
+An extracted directory is also accepted. Input and output must be outside the repository, not overlap, and the destination parent must exist. Use a private local directory and retain the original export. Release users run the same commands through the portable package launcher; see OFFLINE_CLI.md.
 
 Supported fixtures: root conversations.json or conversations-NNN.json / conversations_NNN.json with array records and mapping-based graphs. Numbering may start at 0 (current official exports) or 1. Gaps after the first file are explicit warnings; a missing first file cannot be detected from file names alone. Current official exports omit node children and encode each edge only as the child's parent. When every node of an official record has this form, the importer derives child lists from parent links in source mapping order and records the children_derived_from_parent finding; the source bytes are unchanged. Mixed or explicit child arrays must still be reciprocal. Node identifiers must use only letters, digits, underscores and hyphens; a record containing another identifier (for example a placeholder request node) is retained as invalid evidence and the snapshot is partial. ambiguous and unrecognized conversation filenames are refused. Nested conversation filenames and symbolic links are refused in both input formats. Other entries are not imported. Assets and account artifacts remain in the original export; references and unknown content remain in exact conversation source files. No account/workspace identity is inferred.
 
@@ -18,10 +18,10 @@ Exit 0: reconciled; 2: partial snapshot; 1: refused/failed. Logs show aggregate 
 
 Limits: 128 MiB per JSON file, 1 GiB total selected input, 1000 selected files, 100000 entries and records, nesting 128, 2 million JSON tokens per source, 16 MiB raw record, 2 GiB projections. The same parser limits apply to the completion manifest before publication; over-limit manifests are refused. JSON files are parsed individually in memory; larger files require future streaming support. ZIP reading uses yauzl lazy entries, strict filenames, size and CRC checks; jsonc-parser checks duplicate members and depth before JSON.parse. Only selected validated root filenames are written. Concurrent hostile local modifications are outside the supported model. Keep directories under user control.
 
-The inherited browser archive remains a separate format. See ADR 0002. Automated tests use synthetic data only. One actual user-supplied third-party JSON conversation has passed local direct import and reconciliation; this is not evidence of account-wide coverage or real official-export compatibility.
+The inherited browser archive remains a separate format. See ADR 0002. Automated tests use synthetic data only. Release 0.2.0 was also accepted locally against one real official export of several thousand conversations and real third-party JSON samples. This does not establish account-wide coverage or compatibility with every export variant.
 
 
-## Native pionxzh JSON import (preview.4 candidate)
+## Native pionxzh JSON import
 
     node dist/offline/cli.mjs import-pionxzh "ChatGPT-Example_Title.json" "NEW-SNAPSHOT"
     node dist/offline/cli.mjs verify "NEW-SNAPSHOT"
@@ -35,7 +35,7 @@ For each named chatgpt-export[-project-NAME]-part-N-of-M.json group, the declare
 
 Repeat identical input at the same destination to verify unchanged evidence. For updated or additional inputs, choose a new snapshot destination, retaining the earlier snapshot. Revisions are separate immutable snapshots; no global revision catalog, automatic merging, cross-snapshot deduplication or account-wide incremental sync is provided. Existing CLI commands operate per snapshot. The exporter remains an independent external component; no live integration or automatic extraction is added.
 
-## Legacy evidence migration (pre-release)
+## Legacy evidence migration
 
 This is a separate offline snapshot format, not an in-place upgrade or a browser-extension archive. Use an existing, closed legacy archive as input. Keep the original directory and do not run another writer against it.
 

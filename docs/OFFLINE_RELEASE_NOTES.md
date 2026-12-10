@@ -1,59 +1,65 @@
-# ChatArchive 0.2.0-preview.12 (local candidate)
+# ChatArchive 0.2.0
 
-**Technical preview — local supplied-data and synthetic validation.** This is an independent MIT-licensed offline application, not an official OpenAI product or a supported live capture extension.
+ChatArchive 0.2.0 is the first stable release of the offline archive application. It is an independent, MIT-licensed continuation of ChatGPTExporter. It is not an official OpenAI product and does not sign in to, or retrieve anything from, ChatGPT.
 
-## Features
+## What it does
 
-- Import user-requested official conversation export ZIPs or extracted directories into separately verified local snapshots.
-- List, search, inspect and filter validated conversations, preserving message identities, branches and source timestamp tokens.
-- Export selected data as JSON, CSV or Markdown without replacing existing files.
-- Plan, migrate and verify supported historical legacy archive evidence separately.
-- Portable Windows and Linux launchers, bundled locked MIT and Apache-2.0 dependencies and SHA-256 checksum. Requires Node.js 24; npm, Git and a browser are not runtime requirements.
+- Imports a user-requested official ChatGPT data export (ZIP or extracted directory) or locally supplied pionxzh/chatgpt-exporter JSON into a write-once, verifiable local snapshot. Original source bytes are preserved with SHA-256 provenance.
+- Lists, searches, inspects and exports conversations as JSON, CSV or Markdown, preserving message identities, branches and original timestamp tokens.
+- Keeps an optional local catalog of snapshots and a SQLite full-text index for fast discovery, with exact retrieval that reverifies the source snapshot.
+- Offers a local, read-only stdio MCP server with six bounded tools for AI clients.
+- `ingest-export` composes import, catalog registration and indexing in one command.
+- Plans, migrates and verifies supported historical archives from the inherited browser extension.
 
-## Changes since the local preview.8 baseline
+## Supported environment
 
-- Verify official and pionxzh snapshots in place, reconstructing all expected file hashes and comparing the complete existing tree without temporary snapshot writes. Snapshot formats, exact retrieval semantics and legacy verification remain unchanged.
-- Prefer direct CLI or scoped stdio MCP access. Include local access guidance in the portable package. No remote HTTP adapter or new authentication dependency is included.
-- Preview.9 through preview.11 were experimental remote candidates; preview.12 continues the local-first main branch. No public release or live acquisition is implied.
+| Area | Supported in 0.2.0 | Qualification |
+| --- | --- | --- |
+| Runtime | Node.js 24 (no npm, Git or browser needed at runtime) | CI on Node 24.19.0; local acceptance on Node 24.22.3 |
+| Operating systems | Windows x64 (`chatarchive.cmd`), Linux x64 (`chatarchive.sh`) | CI on `windows-latest` and `ubuntu-latest`; macOS is not tested |
+| Official export | ZIP or extracted directory; `conversations.json` or numbered `conversations-NNN.json` shards starting at 0 or 1; explicit or parent-only node graphs | Synthetic fixtures, plus one real official export of several thousand conversations |
+| pionxzh/chatgpt-exporter JSON | Single file or flat directory of graph objects or arrays | Synthetic fixtures and locally supplied real samples |
+| Legacy extension archives | Closed schema-version-1 archives in the historical layout | Synthetic fixtures only |
+| MCP | Local stdio, legacy and 2026-07-28 protocol eras | Synthetic tests; real-export smoke test of all six tools |
 
-## Earlier preview.8 changes
+## Changes since 0.2.0-preview.2
 
-- Local read-only MCP stdio server using official TypeScript SDK v2.4.0. Six bounded, scope-isolated tools for status, discovery, revisions, exact message/context and paginated conversation retrieval. Explicit cached versus reverified provenance. Portable package includes pinned SDK/core (Apache-2.0) and Zod (MIT) with licenses. No remote endpoint or archive mutations.
+- Accept current official exports, which encode graph edges only on child nodes and number shards from `conversations-000.json`. Earlier builds classified every conversation of such an export as invalid.
+- Raise the MCP cooperative time budget to 120 seconds, so exact retrieval from a realistically sized snapshot is no longer discarded as `TIMEOUT`.
+- `ingest-export` command for local import, verified catalog registration and indexing in one step.
+- Local SQLite snapshot catalog, persistent full-text index, verified exact retrieval, and the read-only stdio MCP server.
+- Native import of pionxzh/chatgpt-exporter JSON with user-declared provenance.
+- Verification of official and pionxzh snapshots in place, without temporary staging files.
+- Ordered-history search and inspection for migrated legacy snapshots.
+- Faster timestamp lookup and projection serialization on long conversations.
 
-## Earlier preview.7 changes
+The full list is in [CHANGELOG.md](https://github.com/bassemzouari/ChatArchive/blob/v0.2.0/CHANGELOG.md).
 
-- Separate versioned SQLite FTS5 index; transactional incremental synchronization, cached literal/phrase/token discovery, metadata filters and generation-checked pagination. Explicit reverified message/context and conversation retrieval. Full index verification and rebuild from preserved snapshots. Existing catalogs and snapshots remain unchanged; indexed discovery is not current source verification.
+## Upgrading from a preview
 
-## Earlier preview.6 changes
-
-- Local SQLite snapshot catalog with explicit comparison scopes, transactional registration, exact raw-record revision observations, verified cross-snapshot scan and selected revision inspection. Source snapshots remain unchanged. Catalog list/revision output is cached registration metadata; text indexing is deferred.
-
-## Earlier preview.5 changes
-
-- Index message nodes lazily for original timestamp lookup in long graph exports.
-- Avoid a redundant JSON serialization and parse of each normalized record before canonical serialization. Snapshot format, verification rules and resource limits are unchanged.
-
-## Earlier preview.4 changes
-
-- Native import-pionxzh command accepts original JSON filenames, individual graph objects and arrays in a single file or flat directory. Separate user-declared acquisition provenance; immutable original bytes and explicit missing batch warnings.
-- Existing graph retrieval and verification operate on third-party snapshots; real user-supplied single-conversation and multi-conversation datasets reconciled locally. Automated tests remain synthetic.
-
-## Earlier preview.3 changes
-
-- Read-only ordered-history search and exact revision inspection from verified migrated snapshots; graph and ordered coverage remain distinct.
-- Reuse strict JSON validation in a browser-safe core module without changing existing parser limits.
-- Repository-only controlled Chromium/OPFS acceptance runs the graph and ordered-history lifecycle, including interruption recovery, migration and CLI retrieval. No live-provider integration is enabled.
-
-## Earlier preview.2 changes
-
-- Clarified complete-conversation versus matching-message export, UTC date boundaries, temporary disk space and private output handling.
-- Include this release note and the security policy in the portable package.
-- Stabilized the inherited synthetic browser-test checkpoint observer against transient filesystem entry disappearance. This does not change offline archive semantics or enable live acquisition.
+Snapshot formats are unchanged since 0.2.0-preview.2, and catalog and index formats are unchanged since they were introduced. Snapshots, catalogs and indexes created by a preview build keep working, with one exception: a preview build classified every conversation of a current-format official export as invalid. Such a snapshot fails verification under 0.2.0 (exit 1) and is never modified. Import the original export again into a **new** snapshot directory, then register and index the new snapshot. If the earlier snapshot was registered in a catalog built with a local preview build, create a new catalog and index and register only the snapshots that verify; registrations cannot be removed. Keep the earlier snapshot as historical evidence or remove it yourself; ChatArchive never deletes it.
 
 ## Known limitations
 
-Only the documented conversation JSON formats are supported; broader real-world export variants and complete account coverage have not been validated. Account-wide completeness is unknown; assets and account artifacts are not imported from official exports. Read operations fully verify the snapshot before querying and require adjacent temporary space. Large archives may be slow or exceed documented parser/resource limits. Export requires a filesystem supporting hard links. No overwrite, no multi-writer safety claim, no encryption and no production support guarantee.
+- **Completeness:** ChatArchive reconciles what the supplied export contains. It cannot prove account-wide completeness. Assets and account artifacts are not imported from official exports.
+- **Unsupported node identifiers:** node identifiers must use only letters, digits, underscores and hyphens. A conversation containing another identifier (for example a `placeholder-request-WEB:` node) is kept as invalid evidence, and the snapshot is reported as partial (exit 2). This affected one conversation in the real export used for acceptance.
+- **First shard:** a missing first numbered shard cannot be detected from file names alone. Gaps after the first shard are reported.
+- **Latency:** every snapshot read verifies the whole snapshot first. On the acceptance export (about 270 MB of conversation JSON) and a current desktop, import took about 2.5 minutes and each verified read about 30 to 60 seconds. MCP exact retrieval took about 35 to 40 seconds at that size, and snapshots about four times larger can exceed the 120-second MCP budget; use the CLI for them. Indexed search returned in under a second.
+- **Resources:** JSON files are parsed individually in memory, within the documented size limits. Export requires a filesystem that supports hard links. Legacy verification and export may need writable temporary space.
+- **Safety model:** no overwrite, no multi-writer safety, no encryption and no protection against a hostile local writer. Archives, indexes, standard output and exports contain private plaintext.
+- **Excluded:** the inherited browser extension and any live acquisition are not part of this release.
 
-Use a private installation directory and keep original exports separately. Treat archives, stdout and exported files as sensitive. Do not submit them to GitHub or CI. Consult README.md and OFFLINE_IMPORT.md in this package for commands and integrity limits, SECURITY.md for private vulnerability reporting, and LICENSE and THIRD_PARTY_NOTICES.txt for attribution.
+## Verify and install
 
-No live-provider retrieval is supported. Import existing local third-party JSON or official export files; no provider requests are performed. This package excludes the inherited browser extension.
+Download `ChatArchive-0.2.0-offline.zip` and `ChatArchive-0.2.0-offline.zip.sha256` from the release page into the same folder, and verify the archive before extracting it. In PowerShell, in the download folder (prints `True` if the archive matches):
+
+    $expected = ((Get-Content .\ChatArchive-0.2.0-offline.zip.sha256 -Raw).Trim() -split '\s+')[0]
+    (Get-FileHash .\ChatArchive-0.2.0-offline.zip -Algorithm SHA256).Hash -eq $expected
+
+On Linux, in the download folder (prints `ChatArchive-0.2.0-offline.zip: OK`):
+
+    sha256sum -c ChatArchive-0.2.0-offline.zip.sha256
+
+Do not extract the archive if the check fails.
+
+Extract it to a private application directory, separate from your exports and archives, then run `.\chatarchive.cmd --help` (Windows) or `sh ./chatarchive.sh --help` (Linux). See README.md (the CLI guide), OFFLINE_IMPORT.md and LOCAL_ACCESS.md in the package, SECURITY.md for private vulnerability reporting, and LICENSE and THIRD_PARTY_NOTICES.txt for attribution.
