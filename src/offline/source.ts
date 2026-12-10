@@ -154,7 +154,7 @@ async function selectSources(input: string, target: string | null, limits: typeo
   }).sort((a, b) => a - b);
   if (numbers.length && numbers.length !== files.length) throw new Error("Ambiguous combined and numbered conversation files");
   if (new Set(numbers).size !== numbers.length) throw new Error("Duplicate conversation file sequence number");
-  if (numbers.some((n, i) => n !== i + 1)) warnings.add("numbered_file_sequence_gap");
+  if (numbers.some((n, i) => n !== i + (numbers[0] === 0 ? 0 : 1))) warnings.add("numbered_file_sequence_gap");
   return { files, warnings: [...warnings].sort() };
 }
 
