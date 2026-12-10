@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Upstream research · ChatArchive v0.2.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ChatArchive<span>DOCUMENTATION</span></a><span class="version">v0.2.0 · release snapshot</span><a href="https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="offline_release_notes.html">Release and installation</a></li><li><a href="offline_import.html">Import an export</a></li><li><a href="offline_cli.html">CLI reference</a></li><li><a href="local_access.html">Local access and MCP</a></li><li><a href="security.html">Security and support</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="0002-offline-archive.html">Offline archive design</a></li><li><a href="0003-local-catalog.html">Local snapshot catalog</a></li><li><a href="0004-indexed-retrieval.html">Indexed retrieval</a></li><li><a href="0005-local-mcp.html">Local MCP design</a></li><li><a href="0007-local-first-access.html">Local-first access</a></li></ul><h2>Historical extension and acquisition</h2><ul><li><a href="privacy.html">Legacy extension privacy</a></li><li><a href="0001-supported-acquisition.html">Supported acquisition</a></li><li><a href="acquisition_compatibility.html">Acquisition compatibility</a></li><li><a href="architecture.html">Legacy extension architecture</a></li><li><a href="web_contract.html">Historical web contract</a></li><li><a aria-current="page" href="upstream_research.html">Upstream research</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><div class="callout"><strong>Historical reference</strong><p>This guide covers inherited extension or acquisition design, not functionality shipped in the v0.2.0 offline package.</p></div><h1 id="upstream-research">Upstream research</h1>
+<p>Verified: 2026-08-01</p>
+<p>Upstream checkouts live under ignored <code>research/repos/</code>. They are protocol and behavior references, not runtime dependencies. A README claim is not accepted as a live ChatGPT contract until the local adapter has a synthetic fixture and either live observation or independent corroboration.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Repository</th>
+<th>Revision</th>
+<th>License</th>
+<th>Adopt or adapt</th>
+<th>Explicitly reject</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pionxzh/chatgpt-exporter</code></td>
+<td><code>6b68edbe282a2c495e12bc1fc5b234c75d15e696</code></td>
+<td>MIT</td>
+<td>Current API/type vocabulary, <code>Authorization</code> plus <code>X-Authorization</code>, workspace header behavior, main/project pagination, rate-limit handling, content references, citations, message rendering</td>
+<td>Cookie reads, archive/delete mutations, default conversation ceilings, aggregate-download completion semantics</td>
+</tr>
+<tr>
+<td><code>brianjlacy/export-chatgpt</code></td>
+<td><code>4cfc3f235ad41c864e7fe2369fb0037875537dbd</code></td>
+<td>MIT</td>
+<td>Personal/Business request behavior, project discovery, file/Canvas/generated-image retrieval, deep-research task streams, resumable failure tests</td>
+<td>Copied bearer/session tokens, environment credentials, CLI authentication, overwrite-oriented storage</td>
+</tr>
+<tr>
+<td><code>Siamsnus/GPT2Claude-Migration-Kit</code></td>
+<td><code>857e4575ac2004e17d3e542f64a3f27c7eab77cd</code></td>
+<td>MIT</td>
+<td>Archived/shared inventory, conversation batch retrieval, memories, custom instructions, project-discovery fallbacks</td>
+<td>Paste-and-run delivery, DOM heuristics as proof, one large in-memory result, hard page caps</td>
+</tr>
+<tr>
+<td><code>siraht/GrokExporter</code></td>
+<td>local baseline <code>2c01972ee2fa7b4bff9bcc7bc09807f3e1a5ee29</code></td>
+<td>MIT</td>
+<td>Inventory-first capture, journals, completion markers, hashing, safe filesystem, validation, reporting, dashboard, dual-world bridge, privacy/release tooling</td>
+<td>Grok endpoints, Grok response graph assumptions, implicit-cookie authentication assumptions</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="candidate-chatgpt-web-contracts">Candidate ChatGPT web contracts</h2>
+<p>These paths are private web-application contracts, not OpenAI's public API. They may change without notice. Exact schemas and confidence are tracked in <code>CHATGPT_WEB_CONTRACT.md</code> as adapters are implemented.</p>
+<ul>
+<li><code>/api/auth/session</code>: page-local short-lived access-token acquisition. The response must never cross the public extension protocol.</li>
+<li><code>/backend-api/accounts/check/v4-2023-04-27</code>: accessible account/workspace discovery and account-header evidence.</li>
+<li><code>/backend-api/conversations</code>: main and archived offset pagination.</li>
+<li><code>/backend-api/conversations/batch</code>: bounded conversation-detail batches with per-requested-ID reconciliation.</li>
+<li><code>/backend-api/conversation/&lt;id&gt;</code>: individual full conversation graph and batch fallback.</li>
+<li><code>/backend-api/gizmos/snorlax/sidebar</code>, <code>/backend-api/projects</code>, and <code>/backend-api/gizmos/discovery/mine</code>: candidate project indexes; prefer the contract observed in the active UI.</li>
+<li><code>/backend-api/gizmos/&lt;id&gt;/conversations</code>: project-scoped cursor pagination.</li>
+<li><code>/backend-api/shared_conversations</code> and <code>/backend-api/share/&lt;id&gt;</code>: owned share inventory/detail.</li>
+<li><code>/backend-api/files/download/&lt;id&gt;</code> and <code>/backend-api/estuary/content</code>: authenticated file retrieval candidates.</li>
+<li><code>/backend-api/tasks/&lt;id&gt;/stream</code>: deep-research task evidence.</li>
+<li><code>/backend-api/memories</code> and <code>/backend-api/user_system_messages</code>: auxiliary account artifacts, never substitutes for conversation inventory.</li>
+</ul>
+<h2 id="reuse-rules">Reuse rules</h2>
+<ul>
+<li>Reimplement endpoint adapters behind local typed interfaces unless a small MIT utility is demonstrably safer to adapt.</li>
+<li>Add a file-level provenance comment to adapted code and retain license notices.</li>
+<li>Never vendor an upstream authentication flow that asks for or persists credentials.</li>
+<li>Never import destructive ChatGPT operations into this read-only exporter.</li>
+<li>Preserve unexpected provider fields and fail visibly; do not copy alternating-role or DOM-text fallbacks.</li>
+<li>Record live drift with synthetic/redacted fixtures before changing an adapter.</li>
+</ul>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ChatArchive/blob/d247c808a59b4f6af422ab0623342883422b0e8d/docs/UPSTREAM_RESEARCH.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#candidate-chatgpt-web-contracts">Candidate ChatGPT web contracts</a></li><li><a href="#reuse-rules">Reuse rules</a></li></ul></aside></div></body></html>

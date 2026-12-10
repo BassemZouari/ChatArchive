@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Historical web contract · ChatArchive v0.2.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ChatArchive<span>DOCUMENTATION</span></a><span class="version">v0.2.0 · release snapshot</span><a href="https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="offline_release_notes.html">Release and installation</a></li><li><a href="offline_import.html">Import an export</a></li><li><a href="offline_cli.html">CLI reference</a></li><li><a href="local_access.html">Local access and MCP</a></li><li><a href="security.html">Security and support</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="0002-offline-archive.html">Offline archive design</a></li><li><a href="0003-local-catalog.html">Local snapshot catalog</a></li><li><a href="0004-indexed-retrieval.html">Indexed retrieval</a></li><li><a href="0005-local-mcp.html">Local MCP design</a></li><li><a href="0007-local-first-access.html">Local-first access</a></li></ul><h2>Historical extension and acquisition</h2><ul><li><a href="privacy.html">Legacy extension privacy</a></li><li><a href="0001-supported-acquisition.html">Supported acquisition</a></li><li><a href="acquisition_compatibility.html">Acquisition compatibility</a></li><li><a href="architecture.html">Legacy extension architecture</a></li><li><a aria-current="page" href="web_contract.html">Historical web contract</a></li><li><a href="upstream_research.html">Upstream research</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><div class="callout"><strong>Historical reference</strong><p>This guide covers inherited extension or acquisition design, not functionality shipped in the v0.2.0 offline package.</p></div><h1 id="chatgpt-web-contract-legacy-implementation">ChatGPT web contract (legacy implementation)</h1>
+<p>This describes inherited code, not a supported live workflow or authorization to automate extraction. Use synthetic fixtures only for development. See <a href="0001-supported-acquisition.html">ADR 0001</a> for supported acquisition direction.</p>
+<p>ChatGPTExporter intentionally uses a small read-only subset of ChatGPT's private web API. These endpoints are not a public compatibility promise from OpenAI, so every operation is typed, bounded, synthetic-tested, and allowed to fail visibly when the web application changes.</p>
+<h2 id="typed-operations">Typed operations</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Method and relative path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>session_probe</code></td>
+<td><code>GET /api/auth/session</code></td>
+<td>Establish page-local authentication; the token is consumed only inside the page bridge.</td>
+</tr>
+<tr>
+<td><code>accounts_list</code></td>
+<td><code>GET /backend-api/accounts/check/v4-2023-04-27</code></td>
+<td>Discover accessible personal/managed workspaces for explicit selection.</td>
+</tr>
+<tr>
+<td><code>conversation_page</code></td>
+<td><code>GET /backend-api/conversations</code></td>
+<td>Enumerate main or archived history by bounded offset/limit.</td>
+</tr>
+<tr>
+<td><code>project_page</code></td>
+<td><code>GET /backend-api/gizmos/snorlax/sidebar</code></td>
+<td>Enumerate projects and project-level file descriptors.</td>
+</tr>
+<tr>
+<td><code>project_conversation_page</code></td>
+<td><code>GET /backend-api/gizmos/&lt;id&gt;/conversations</code></td>
+<td>Enumerate every project's conversation cursor chain.</td>
+</tr>
+<tr>
+<td><code>shared_page</code></td>
+<td><code>GET /backend-api/shared_conversations</code></td>
+<td>Enumerate shared-conversation records.</td>
+</tr>
+<tr>
+<td><code>shared_detail</code></td>
+<td><code>GET /backend-api/share/&lt;id&gt;</code></td>
+<td>Retrieve a share-only graph.</td>
+</tr>
+<tr>
+<td><code>conversation_batch</code></td>
+<td><code>POST /backend-api/conversations/batch</code></td>
+<td>Retrieve at most ten exact conversation IDs.</td>
+</tr>
+<tr>
+<td><code>conversation_detail</code></td>
+<td><code>GET /backend-api/conversation/&lt;id&gt;</code></td>
+<td>Conservative recovery for an omitted or suspicious batch record.</td>
+</tr>
+<tr>
+<td><code>account_artifact</code></td>
+<td>Four exact <code>GET</code> endpoints</td>
+<td>Read memories, user system messages, settings, and beta-feature settings.</td>
+</tr>
+<tr>
+<td><code>asset_open</code></td>
+<td><code>GET /backend-api/files/download/&lt;id&gt;</code></td>
+<td>Resolve a conversation- or project-scoped descriptor inside page world.</td>
+</tr>
+<tr>
+<td><code>asset_chunk</code> / <code>asset_close</code></td>
+<td>Page-local controls</td>
+<td>Read bounded bytes through an opaque handle and close it.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Every identifier, cursor, page size, batch size, body, method, and timeout is validated on both sides of the bridge. Callers cannot supply a URL, method, header, authorization value, query string, or arbitrary body. Archive/delete/rename/share/edit actions have no operation and cannot cross the protocol.</p>
+<h2 id="authentication-and-workspace-selection">Authentication and workspace selection</h2>
+<p>The page bridge calls the normal session endpoint with page cookies, caches the short-lived access token only in memory, and adds the provider-required authorization headers itself. The selected raw account ID is held in dashboard memory and becomes a stable one-way workspace fingerprint before any filesystem name or report is written. The extension never reads the active-workspace cookie.</p>
+<p><code>401</code>/<code>403</code> clears page-local authentication and produces <code>AUTHENTICATION_REQUIRED</code>; the operator signs in or refreshes the normal tab. <code>429</code> preserves only bounded <code>Retry-After</code> metadata. Other HTTP errors expose a status, retryability, correlation ID, and response byte count without returning the private body.</p>
+<h2 id="endpoint-evolution-policy">Endpoint evolution policy</h2>
+<p>When an inherited contract differs from a synthetic fixture, document the limitation and test local handling without probing real accounts. Do not broaden the bridge, work around restrictions, or modify completion markers by hand. Prefer supported official export.</p>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ChatArchive/blob/d247c808a59b4f6af422ab0623342883422b0e8d/docs/WEB_CONTRACT.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#typed-operations">Typed operations</a></li><li><a href="#authentication-and-workspace-selection">Authentication and workspace selection</a></li><li><a href="#endpoint-evolution-policy">Endpoint evolution policy</a></li></ul></aside></div></body></html>

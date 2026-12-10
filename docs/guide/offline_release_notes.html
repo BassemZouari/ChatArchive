@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Release and installation · ChatArchive v0.2.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ChatArchive<span>DOCUMENTATION</span></a><span class="version">v0.2.0 · release snapshot</span><a href="https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a aria-current="page" href="offline_release_notes.html">Release and installation</a></li><li><a href="offline_import.html">Import an export</a></li><li><a href="offline_cli.html">CLI reference</a></li><li><a href="local_access.html">Local access and MCP</a></li><li><a href="security.html">Security and support</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="0002-offline-archive.html">Offline archive design</a></li><li><a href="0003-local-catalog.html">Local snapshot catalog</a></li><li><a href="0004-indexed-retrieval.html">Indexed retrieval</a></li><li><a href="0005-local-mcp.html">Local MCP design</a></li><li><a href="0007-local-first-access.html">Local-first access</a></li></ul><h2>Historical extension and acquisition</h2><ul><li><a href="privacy.html">Legacy extension privacy</a></li><li><a href="0001-supported-acquisition.html">Supported acquisition</a></li><li><a href="acquisition_compatibility.html">Acquisition compatibility</a></li><li><a href="architecture.html">Legacy extension architecture</a></li><li><a href="web_contract.html">Historical web contract</a></li><li><a href="upstream_research.html">Upstream research</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><h1 id="chatarchive-020">ChatArchive 0.2.0</h1>
+<p>ChatArchive 0.2.0 is the first stable release of the offline archive application. It is an independent, MIT-licensed continuation of ChatGPTExporter. It is not an official OpenAI product and does not sign in to, or retrieve anything from, ChatGPT.</p>
+<h2 id="what-it-does">What it does</h2>
+<ul>
+<li>Imports a user-requested official ChatGPT data export (ZIP or extracted directory) or locally supplied pionxzh/chatgpt-exporter JSON into a write-once, verifiable local snapshot. Original source bytes are preserved with SHA-256 provenance.</li>
+<li>Lists, searches, inspects and exports conversations as JSON, CSV or Markdown, preserving message identities, branches and original timestamp tokens.</li>
+<li>Keeps an optional local catalog of snapshots and a SQLite full-text index for fast discovery, with exact retrieval that reverifies the source snapshot.</li>
+<li>Offers a local, read-only stdio MCP server with six bounded tools for AI clients.</li>
+<li><code>ingest-export</code> composes import, catalog registration and indexing in one command.</li>
+<li>Plans, migrates and verifies supported historical archives from the inherited browser extension.</li>
+</ul>
+<h2 id="supported-environment">Supported environment</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Supported in 0.2.0</th>
+<th>Qualification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Runtime</td>
+<td>Node.js 24 (no npm, Git or browser needed at runtime)</td>
+<td>CI on Node 24.19.0; local acceptance on Node 24.22.3</td>
+</tr>
+<tr>
+<td>Operating systems</td>
+<td>Windows x64 (<code>chatarchive.cmd</code>), Linux x64 (<code>chatarchive.sh</code>)</td>
+<td>CI on <code>windows-latest</code> and <code>ubuntu-latest</code>; macOS is not tested</td>
+</tr>
+<tr>
+<td>Official export</td>
+<td>ZIP or extracted directory; <code>conversations.json</code> or numbered <code>conversations-NNN.json</code> shards starting at 0 or 1; explicit or parent-only node graphs</td>
+<td>Synthetic fixtures, plus one real official export of several thousand conversations</td>
+</tr>
+<tr>
+<td>pionxzh/chatgpt-exporter JSON</td>
+<td>Single file or flat directory of graph objects or arrays</td>
+<td>Synthetic fixtures and locally supplied real samples</td>
+</tr>
+<tr>
+<td>Legacy extension archives</td>
+<td>Closed schema-version-1 archives in the historical layout</td>
+<td>Synthetic fixtures only</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>Local stdio, legacy and 2026-07-28 protocol eras</td>
+<td>Synthetic tests; real-export smoke test of all six tools</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="changes-since-020-preview2">Changes since 0.2.0-preview.2</h2>
+<ul>
+<li>Accept current official exports, which encode graph edges only on child nodes and number shards from <code>conversations-000.json</code>. Earlier builds classified every conversation of such an export as invalid.</li>
+<li>Raise the MCP cooperative time budget to 120 seconds, so exact retrieval from a realistically sized snapshot is no longer discarded as <code>TIMEOUT</code>.</li>
+<li><code>ingest-export</code> command for local import, verified catalog registration and indexing in one step.</li>
+<li>Local SQLite snapshot catalog, persistent full-text index, verified exact retrieval, and the read-only stdio MCP server.</li>
+<li>Native import of pionxzh/chatgpt-exporter JSON with user-declared provenance.</li>
+<li>Verification of official and pionxzh snapshots in place, without temporary staging files.</li>
+<li>Ordered-history search and inspection for migrated legacy snapshots.</li>
+<li>Faster timestamp lookup and projection serialization on long conversations.</li>
+</ul>
+<p>The full list is in <a href="https://github.com/bassemzouari/ChatArchive/blob/v0.2.0/CHANGELOG.md">CHANGELOG.md</a>.</p>
+<h2 id="upgrading-from-a-preview">Upgrading from a preview</h2>
+<p>Snapshot formats are unchanged since 0.2.0-preview.2, and catalog and index formats are unchanged since they were introduced. Snapshots, catalogs and indexes created by a preview build keep working, with one exception: a preview build classified every conversation of a current-format official export as invalid. Such a snapshot fails verification under 0.2.0 (exit 1) and is never modified. Import the original export again into a <strong>new</strong> snapshot directory, then register and index the new snapshot. If the earlier snapshot was registered in a catalog built with a local preview build, create a new catalog and index and register only the snapshots that verify; registrations cannot be removed. Keep the earlier snapshot as historical evidence or remove it yourself; ChatArchive never deletes it.</p>
+<h2 id="known-limitations">Known limitations</h2>
+<ul>
+<li><strong>Completeness:</strong> ChatArchive reconciles what the supplied export contains. It cannot prove account-wide completeness. Assets and account artifacts are not imported from official exports.</li>
+<li><strong>Unsupported node identifiers:</strong> node identifiers must use only letters, digits, underscores and hyphens. A conversation containing another identifier (for example a <code>placeholder-request-WEB:</code> node) is kept as invalid evidence, and the snapshot is reported as partial (exit 2). This affected one conversation in the real export used for acceptance.</li>
+<li><strong>First shard:</strong> a missing first numbered shard cannot be detected from file names alone. Gaps after the first shard are reported.</li>
+<li><strong>Latency:</strong> every snapshot read verifies the whole snapshot first. On the acceptance export (about 270 MB of conversation JSON) and a current desktop, import took about 2.5 minutes and each verified read about 30 to 60 seconds. MCP exact retrieval took about 35 to 40 seconds at that size, and snapshots about four times larger can exceed the 120-second MCP budget; use the CLI for them. Indexed search returned in under a second.</li>
+<li><strong>Resources:</strong> JSON files are parsed individually in memory, within the documented size limits. Export requires a filesystem that supports hard links. Legacy verification and export may need writable temporary space.</li>
+<li><strong>Safety model:</strong> no overwrite, no multi-writer safety, no encryption and no protection against a hostile local writer. Archives, indexes, standard output and exports contain private plaintext.</li>
+<li><strong>Excluded:</strong> the inherited browser extension and any live acquisition are not part of this release.</li>
+</ul>
+<h2 id="verify-and-install">Verify and install</h2>
+<p>Download <code>ChatArchive-0.2.0-offline.zip</code> and <code>ChatArchive-0.2.0-offline.zip.sha256</code> from the release page into the same folder, and verify the archive before extracting it. In PowerShell, in the download folder (prints <code>True</code> if the archive matches):</p>
+<pre tabindex="0" role="region" aria-label="Code example"><code>$expected = ((Get-Content .\ChatArchive-0.2.0-offline.zip.sha256 -Raw).Trim() -split &#39;\s+&#39;)[0]
+(Get-FileHash .\ChatArchive-0.2.0-offline.zip -Algorithm SHA256).Hash -eq $expected</code></pre>
+<p>On Linux, in the download folder (prints <code>ChatArchive-0.2.0-offline.zip: OK</code>):</p>
+<pre tabindex="0" role="region" aria-label="Code example"><code>sha256sum -c ChatArchive-0.2.0-offline.zip.sha256</code></pre>
+<p>Do not extract the archive if the check fails.</p>
+<p>Extract it to a private application directory, separate from your exports and archives, then run <code>.\chatarchive.cmd --help</code> (Windows) or <code>sh ./chatarchive.sh --help</code> (Linux). See README.md (the CLI guide), OFFLINE_IMPORT.md and LOCAL_ACCESS.md in the package, SECURITY.md for private vulnerability reporting, and LICENSE and THIRD_PARTY_NOTICES.txt for attribution.</p>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ChatArchive/blob/d247c808a59b4f6af422ab0623342883422b0e8d/docs/OFFLINE_RELEASE_NOTES.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#what-it-does">What it does</a></li><li><a href="#supported-environment">Supported environment</a></li><li><a href="#changes-since-020-preview2">Changes since 0.2.0-preview.2</a></li><li><a href="#upgrading-from-a-preview">Upgrading from a preview</a></li><li><a href="#known-limitations">Known limitations</a></li><li><a href="#verify-and-install">Verify and install</a></li></ul></aside></div></body></html>

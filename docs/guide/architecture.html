@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Legacy extension architecture · ChatArchive v0.2.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ChatArchive<span>DOCUMENTATION</span></a><span class="version">v0.2.0 · release snapshot</span><a href="https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="offline_release_notes.html">Release and installation</a></li><li><a href="offline_import.html">Import an export</a></li><li><a href="offline_cli.html">CLI reference</a></li><li><a href="local_access.html">Local access and MCP</a></li><li><a href="security.html">Security and support</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="0002-offline-archive.html">Offline archive design</a></li><li><a href="0003-local-catalog.html">Local snapshot catalog</a></li><li><a href="0004-indexed-retrieval.html">Indexed retrieval</a></li><li><a href="0005-local-mcp.html">Local MCP design</a></li><li><a href="0007-local-first-access.html">Local-first access</a></li></ul><h2>Historical extension and acquisition</h2><ul><li><a href="privacy.html">Legacy extension privacy</a></li><li><a href="0001-supported-acquisition.html">Supported acquisition</a></li><li><a href="acquisition_compatibility.html">Acquisition compatibility</a></li><li><a aria-current="page" href="architecture.html">Legacy extension architecture</a></li><li><a href="web_contract.html">Historical web contract</a></li><li><a href="upstream_research.html">Upstream research</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><div class="callout"><strong>Historical reference</strong><p>This guide covers inherited extension or acquisition design, not functionality shipped in the v0.2.0 offline package.</p></div><h1 id="architecture">Architecture</h1>
+<p>ChatGPTExporter separates provider access from local archive authority. A normal ChatGPT page owns authentication; the extension dashboard owns the user-selected directory; provider-specific code owns endpoint and shape interpretation; the core owns deterministic storage, hashing, journaling, and validation.</p>
+<h2 id="runtime-boundaries">Runtime boundaries</h2>
+<ol type="1">
+<li>The service worker finds an open <code>chatgpt.com</code> tab and routes versioned messages. It cannot construct provider requests.</li>
+<li>The isolated content relay forwards only the typed protocol and independently rejects unknown fields.</li>
+<li>The <code>MAIN</code>-world page bridge obtains the short-lived session token and applies the selected workspace header inside a private closure. It resolves each operation to one exact read-only endpoint.</li>
+<li>Signed file URLs remain in page-world asset sessions. Other extension contexts receive only an opaque handle and bounded base64 byte chunks.</li>
+<li>The dashboard receives sanitized JSON/bytes and writes through the File System Access API. Directory handles are stored in extension-origin IndexedDB; provider credentials are never stored.</li>
+</ol>
+<p>The public extension manifest requests no named browser permissions and only the <code>https://chatgpt.com/*</code> host permission. Matching-tab discovery is covered by that exact host grant; directory handles use extension-origin IndexedDB and archive bytes use the separately user-granted filesystem. It has no Grok, arbitrary-site, cookie, downloads, storage, tabs, or native-messaging permission.</p>
+<h2 id="capture-sequence">Capture sequence</h2>
+<p>Inventory is authoritative for the current expected set. Main and archived history use independent offset chains; the project index and every project conversation list use cursor chains; shared history is independently enumerated. Raw response pages are written before their IDs enter the union. Repeated pages/cursors, premature empty pages, byte/page limits, malformed envelopes, and inconclusive termination fail closed.</p>
+<p>Conversation capture reconciles batches of at most ten IDs. Missing, duplicate, malformed, or suspicious graphs fall back to individual detail retrieval; share-only records use the share adapter. Raw listing, batch, and detail revisions are content-addressed before a raw completion marker is written.</p>
+<p>Normalization retains every node/message and provider extension. Deterministic normalized JSON, selected-first branch-aware Markdown, assets, and metadata are written before the final completion marker. A rerun verifies referenced evidence and reconstructs derived semantics before skipping; damaged derived files rebuild from valid raw bytes without a detail request, preserving superseded bytes. Damaged immutable revisions fail explicitly.</p>
+<h2 id="asset-model">Asset model</h2>
+<p>Message and project descriptors become logical asset records. Remote files stream in chunks to a staging path while an incremental SHA-256 is computed, then publish once under <code>assets/&lt;sha256&gt;.&lt;extension&gt;</code>. Multiple logical references may point to one physical file. Inline binaries and Canvas text use the same content-addressed store.</p>
+<p>Per-conversation and per-project asset indexes retain provider ID, source message where applicable, safe/original name, media type, size, hash, adapter, local path, redacted raw descriptor, and explicit failure. Signed query strings never enter derived records, logs, reports, or public bridge responses.</p>
+<h2 id="independent-audit">Independent audit</h2>
+<p>The audit compares the current inventory, completion-marker, and normalized sets; verifies every marker/file hash; traces normalized nodes and messages to raw graph IDs; hashes downloaded assets; rejects zero-byte/temporary files; and emits byte totals and stable set/index hashes. It writes:</p>
+<ul>
+<li><code>reports/validation.json</code> and <code>reports/validation.md</code>;</li>
+<li><code>indexes/conversations.jsonl</code> and <code>indexes/assets.jsonl</code>;</li>
+<li><code>archive.json</code>, containing schema/version/scope/run/index identities without a raw workspace ID.</li>
+</ul>
+<p>A previously completed conversation absent from the latest provider inventory remains in the import index with <code>absentFromCurrentInventory: true</code> only when independently reconciled historical inventory evidence and conversation evidence establish its provenance. Capture publishes per-record evidence; independent audit publishes the global conversation and verified physical-asset indexes. The exporter never deletes local archival evidence automatically.</p>
+<h2 id="archive-layout">Archive layout</h2>
+<pre tabindex="0" role="region" aria-label="Code example" class="text"><code>ChatGPTExport-&lt;workspace-fingerprint&gt;/
+  archive.json
+  inventory.json
+  source/inventory/
+  source/account/
+  conversations/&lt;conversation-id&gt;/
+    source/
+    raw-complete.json
+    conversation.json
+    conversation.md
+    metadata.json
+    assets.json
+    complete.json
+  projects/&lt;project-id&gt;/
+  assets/&lt;sha256&gt;.&lt;extension&gt;
+  indexes/
+  reports/
+  runs/</code></pre>
+<p><code>source/</code> and content-addressed <code>assets/</code> are authoritative evidence. Normalized views, indexes, reports, and manifests are reproducible projections.</p>
+<h2 id="offline-product-interface">Offline product interface</h2>
+<p>The separate Node CLI verifies a supplied official or migrated snapshot once per operation, then enumerates validated projections and exact timestamp tokens from preserved raw records. Query processing retains one source file and one projection at a time rather than materializing all message histories. Filtering and formatting are separate from the importer; no authoritative archive mutation. The portable package ships the locked offline runtime dependencies, license notices and launchers, not the inherited extension. Exports stage outside the archive and publish with an exclusive hard link. See OFFLINE_CLI.md for the explicit contract and limitations.</p>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ChatArchive/blob/d247c808a59b4f6af422ab0623342883422b0e8d/docs/ARCHITECTURE.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#runtime-boundaries">Runtime boundaries</a></li><li><a href="#capture-sequence">Capture sequence</a></li><li><a href="#asset-model">Asset model</a></li><li><a href="#independent-audit">Independent audit</a></li><li><a href="#archive-layout">Archive layout</a></li><li><a href="#offline-product-interface">Offline product interface</a></li></ul></aside></div></body></html>
