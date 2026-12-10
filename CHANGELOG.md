@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to ChatArchive are recorded here. The project follows [Semantic Versioning](https://semver.org/). Versions before 0.2.0 were inherited from ChatGPTExporter or were technical previews.
+
+## [0.2.0] - 2026-12-10
+
+First stable release of the offline archive application: the portable package `ChatArchive-0.2.0-offline.zip` for Node.js 24 on Windows and Linux. See [release notes](docs/OFFLINE_RELEASE_NOTES.md) for the supported environment, upgrade notes and known limitations.
+
+### Added
+
+- `ingest-export` composes import, verified catalog registration and incremental indexing for a supplied export.
+- Read-only local stdio MCP server with six bounded tools: `archive_status`, `search_conversations`, `search_messages`, `conversation_revisions`, `get_conversation` and `get_message`.
+- Persistent SQLite FTS5 index (`index-*` commands) with literal, phrase and token search, filters, generation-checked pagination and reverified exact retrieval.
+- Scoped SQLite snapshot catalog (`catalog-*` commands) with transactional registration and exact raw-record revisions.
+- Native import of pionxzh/chatgpt-exporter JSON (`import-pionxzh`) with user-declared provenance.
+- Ordered-history search and inspection for migrated legacy snapshots.
+- Changelog, supported-environment matrix and upgrade notes.
+
+### Changed
+
+- Official and pionxzh snapshot verification runs in place, without temporary staging files.
+- The MCP cooperative time budget is 120 seconds (was 30), so completed exact retrieval from a realistically sized snapshot is no longer discarded.
+- Faster original-timestamp lookup and projection serialization on long conversations.
+- Documentation describes a stable release rather than a technical preview; the security policy lists supported versions.
+
+### Fixed
+
+- Official exports that encode graph edges only on child nodes are imported instead of being classified invalid. Derived child lists follow source order and are marked `children_derived_from_parent`.
+- Shards numbered from `conversations-000.json` no longer raise a spurious `numbered_file_sequence_gap` warning.
+- Shared import preflight rejects linked sources and destination parents and guards registration identity.
+- Catalog initialization validates its parent before writing.
+- The offline bundle is published atomically so concurrent builds cannot truncate it.
+- `cross-spawn` updated for a Windows advisory (development dependency).
+
+### Security
+
+- No new runtime permissions, network access or acquisition paths. The package bundles locked MIT and Apache-2.0 runtime dependencies with their licenses.
+
+## [0.2.0-preview.2] - 2026-11-28
+
+Offline technical preview: official export import, verification, list/search/inspect and JSON/CSV/Markdown export, legacy archive migration, portable Windows and Linux package.
+
+## [0.1.6]
+
+Last release of the inherited ChatGPTExporter browser extension.
+
+[0.2.0]: https://github.com/bassemzouari/ChatArchive/compare/v0.2.0-preview.2...v0.2.0
+[0.2.0-preview.2]: https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0-preview.2
+[0.1.6]: https://github.com/bassemzouari/ChatArchive/releases/tag/v0.1.6

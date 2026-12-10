@@ -1,14 +1,14 @@
 # ChatArchive
 
-> Independent continuation of [ChatGPTExporter](https://github.com/siraht/ChatGPTExporter), originally developed by Travis Hinton. The original Git history, authorship and MIT license are preserved. This repository is maintained independently; it is not an official OpenAI product. Compatibility with the current ChatGPT web interface is not yet fully verified.
+> Independent continuation of [ChatGPTExporter](https://github.com/siraht/ChatGPTExporter), originally developed by Travis Hinton. The original Git history, authorship and MIT license are preserved. This repository is maintained independently; it is not an official OpenAI product.
 
-ChatArchive is an independently maintained, pre-release local conversation archiving project. Its inherited Manifest V3 extension is retained for archive compatibility and synthetic development tests. No live export, completeness, or security guarantee is made.
+ChatArchive is an offline archive for your ChatGPT conversation history. Import the official data export you requested, keep the original evidence verifiable, then search, inspect and export it locally, from the command line or from an AI client over a read-only local MCP server. It never signs in or contacts ChatGPT. The inherited Manifest V3 browser extension is retained only for archive compatibility and synthetic development tests; it is not part of the release.
 
 ## At a glance
 
-**Technical preview** · TypeScript and Node.js 24 · Local-first processing · MIT
+**Release 0.2.0** · TypeScript and Node.js 24 · Local-first processing · MIT
 
-[Offline CLI](docs/OFFLINE_CLI.md) | [Architecture](docs/ARCHITECTURE.md) | [Privacy model](docs/PRIVACY.md) | [CI](https://github.com/bassemzouari/ChatArchive/actions/workflows/ci.yml)
+[Download](https://github.com/bassemzouari/ChatArchive/releases/latest) | [Offline CLI](docs/OFFLINE_CLI.md) | [Release notes](docs/OFFLINE_RELEASE_NOTES.md) | [Changelog](CHANGELOG.md) | [Architecture](docs/ARCHITECTURE.md) | [Privacy model](docs/PRIVACY.md) | [CI](https://github.com/bassemzouari/ChatArchive/actions/workflows/ci.yml)
 
 The offline interface separates acquisition from archive processing: supply an export locally, preserve source evidence, and build inspectable derived records without signing in or contacting the provider.
 
@@ -35,11 +35,17 @@ This is a conceptual view of the offline product, not a live acquisition workflo
 
 ## Supported acquisition direction
 
-ChatArchive accepts locally supplied pionxzh/chatgpt-exporter JSON via the explicit import-pionxzh command. It does not install or operate that exporter, authenticate, or make provider requests. Official exports are an optional alternative: request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. A source-build offline importer is available for supported conversation JSON formats; see [offline import](docs/OFFLINE_IMPORT.md). It is a pre-release candidate. The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
+ChatArchive accepts locally supplied pionxzh/chatgpt-exporter JSON via the explicit import-pionxzh command. It does not install or operate that exporter, authenticate, or make provider requests. Official exports are an optional alternative: request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. Supported formats and integrity rules are described in [offline import](docs/OFFLINE_IMPORT.md). The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
 
-## Offline technical preview
+## Install
 
-Build the portable offline package with `npm run package:offline` after installing the locked development dependencies. Extract the resulting ChatArchive offline ZIP outside the repository. Node.js 24 is the only runtime prerequisite; no npm install or browser is needed to run it. See [offline CLI guide](docs/OFFLINE_CLI.md) for import, verification, search, inspection, CSV/JSON/Markdown exports and legacy migration. One user-supplied third-party conversation was locally imported and reconciled; broader real datasets remain unverified. Automated tests use synthetic fixtures only. Not a general release or a supported live capture product.
+Install Node.js 24, then download `ChatArchive-0.2.0-offline.zip` and its `.sha256` file from the [latest release](https://github.com/bassemzouari/ChatArchive/releases/latest). Check the SHA-256 before extracting the ZIP to a private application directory, separate from your exports and archives. No npm install, Git or browser is needed to run it.
+
+    .\chatarchive.cmd ingest-export "D:\Private\export.zip" "D:\Private\snapshot" --format official --catalog "D:\Private\catalog" --index "D:\Private\index" --scope personal
+
+Create the catalog and index first with `catalog-init` and `index-init`. On Linux use `sh ./chatarchive.sh`. See the [offline CLI guide](docs/OFFLINE_CLI.md) for import, verification, search, inspection, CSV/JSON/Markdown export, the MCP server and legacy migration.
+
+The release is tested on Windows and Linux in CI with synthetic fixtures. It was also accepted locally against one real official export of about 5,800 conversations; that data never leaves the machine and is not used in tests. Read the [known limitations](docs/OFFLINE_RELEASE_NOTES.md#known-limitations) before relying on it: ChatArchive cannot prove that an export is complete, and every snapshot read verifies the whole snapshot first. To build the package from source, run `npm run package:offline` after the development setup below.
 
 ## Development setup
 
