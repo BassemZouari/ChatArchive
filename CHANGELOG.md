@@ -2,6 +2,12 @@
 
 All notable changes to ChatArchive are recorded here. The project follows [Semantic Versioning](https://semver.org/). Versions before 0.2.0 were inherited from ChatGPTExporter or were technical previews.
 
+## [Unreleased]
+
+### Added
+
+- JSON views (`list`, `search`, `inspect`, `export`, `catalog-search`) of official snapshots now include `sourceMetadata` with the supplied `gizmo_id`, `gizmo_type`, `is_archived`, `is_starred` and `pinned_time` fields, as pionxzh snapshots already did. Absent fields stay absent. CSV columns for official snapshots are unchanged; legacy snapshots are unaffected.
+
 ## [0.2.0] - 2026-12-10
 
 First stable release of the offline archive application: the portable package `ChatArchive-0.2.0-offline.zip` for Node.js 24 on Windows and Linux. See [release notes](docs/OFFLINE_RELEASE_NOTES.md) for the supported environment, upgrade notes and known limitations.

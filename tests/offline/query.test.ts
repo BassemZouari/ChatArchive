@@ -191,3 +191,26 @@ describe("native pionxzh imports",()=>{
     }finally{await rm(root,{recursive:true,force:true});}
   },60000);
 });
+
+describe("official source metadata",()=>{
+  it("exposes supplied project, archive, star and pin fields in JSON views without changing CSV columns",async()=>{
+    const root=await mkdtemp(path.join(tmpdir(),"chatarchive-official-metadata-"));
+    try{
+      const project={...conversationDetail({title:"In project"}),gizmo_id:"g-p-fixture",is_archived:true,is_starred:false,pinned_time:null};
+      const plain=conversationDetail({id:"plain",title:"No metadata"});
+      const source=path.join(root,"synthetic.zip"),archive=path.join(root,"snapshot");
+      await writeFile(source,zipSync({"conversations.json":strToU8(JSON.stringify([project,plain]))}));
+      run(0,"import",source,archive);
+      const inspected=JSON.parse(run(0,"inspect",archive,"conversation-1")).rows[0];
+      expect(inspected.sourceMetadata).toEqual({gizmo_id:"g-p-fixture",is_archived:true,is_starred:false,pinned_time:null});
+      // Absent fields stay absent: consumers must not read them as false.
+      expect(JSON.parse(run(0,"inspect",archive,"plain")).rows[0].sourceMetadata).toEqual({});
+      const exported=path.join(root,"conversations.json");
+      run(0,"export",archive,"--output",exported,"--unit","conversations");
+      expect(JSON.parse(await readFile(exported,"utf8")).rows.find((r:{conversationId:string})=>r.conversationId==="conversation-1").sourceMetadata.gizmo_id).toBe("g-p-fixture");
+      const csv=path.join(root,"conversations.csv");
+      run(0,"export",archive,"--output",csv,"--unit","conversations","--format","csv");
+      expect((await readFile(csv,"utf8")).split("\r\n")[0]).not.toContain("sourceMetadata");
+    } finally { await rm(root,{recursive:true,force:true}); }
+  });
+});
