@@ -148,6 +148,7 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
       try {
         // Official exports may encode every edge only on the child node. Do not
         // repair explicit or mixed child arrays: those still require reciprocity.
+        // Derived sibling lists follow the deterministic source mapping order.
         const entries = Object.entries(item.mapping);
         const parentOnly = kind === "official" && entries.length > 0 && entries.every(([, node]) =>
           isJsonObject(node) && !Object.hasOwn(node, "children") && Object.hasOwn(node, "parent") && Object.hasOwn(node, "message"));
@@ -157,7 +158,7 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
           for (const [key, node] of entries) {
             if (isJsonObject(node) && typeof node.parent === "string") children.get(node.parent)?.push(key);
           }
-          mapping = Object.fromEntries(entries.map(([key, node]) => [key, { ...(node as Record<string, unknown>), children: children.get(key)!.sort() }]));
+          mapping = Object.fromEntries(entries.map(([key, node]) => [key, { ...(node as Record<string, unknown>), children: children.get(key)! }]));
         }
         detail = parseConversationDetail({ ...item, mapping, title: item.title ?? null, current_node: item.current_node ?? null });
         if (parentOnly) row.findings.push("children_derived_from_parent");
