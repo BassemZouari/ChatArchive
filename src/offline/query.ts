@@ -10,7 +10,8 @@ import type { NormalizedConversation, NormalizedMessage } from "../core/types";
 export type Provenance = { archiveId: string; sourceFile: string; sourceOrdinal: number | null; sourceSha256: string; recordSha256: string; acquisition?: import("./importer").OfflineManifest["acquisition"] };
 type Projection = { path: string; sha256: string };
 type Entry = { id: string; projection: Projection; provenance: Provenance; legacyBase?: string };
-export type ArchiveRecord = { conversation: NormalizedConversation; provenance: Provenance; originalToken: (field: string, nodeId?: string) => string | null };
+/** sourceMetadataSupplied: the record came from official or native third-party JSON whose source fields are retained in the projection. */
+export type ArchiveRecord = { conversation: NormalizedConversation; provenance: Provenance; sourceMetadataSupplied?: boolean; originalToken: (field: string, nodeId?: string) => string | null };
 type Summary = { acquisition?: import("./importer").OfflineManifest["acquisition"]; kind: string; archiveId: string; conversationStatus: "source_reconciled" | "partial"; accountCompleteness: "unknown"; counts: Record<string, number>; warnings: unknown[]; assetCompleteness: string; auxiliaryStatus: string; unresolved: unknown[] };
 
 async function checkedText(root: string, relative: string, hash: string, max = LIMITS.fileBytes): Promise<string> {
@@ -99,7 +100,7 @@ export async function openArchive(input: string): Promise<{root: string; summary
       // Build the mapping index lazily: list/search need only conversation timestamps.
       // A linear property lookup for every message otherwise makes long graph exports quadratic.
       let messageNodes: Map<string, Node> | undefined;
-      yield { conversation, provenance, originalToken(field, nodeId) {
+      yield { conversation, provenance, sourceMetadataSupplied: entry.legacyBase === undefined, originalToken(field, nodeId) {
         let node: Node | undefined;
         if (nodeId === undefined) {
           node = findNodeAtLocation(tree, [field]);
@@ -136,12 +137,13 @@ export function timestamp(seconds: number | null, originalJson: string | null) {
 export function conversationView(record: ArchiveRecord) {
   const c = record.conversation;
   const metadata=c.extensions.chatgpt as Record<string,unknown>;
-  const sourceMetadata=record.provenance.acquisition ? Object.fromEntries(["gizmo_id","gizmo_type","is_archived","is_starred","pinned_time"].filter(key=>Object.hasOwn(metadata,key)).map(key=>[key,metadata[key]])) : undefined;
+  const exposed=record.provenance.acquisition !== undefined || record.sourceMetadataSupplied === true;
+  const sourceMetadata=exposed ? Object.fromEntries(["gizmo_id","gizmo_type","is_archived","is_starred","pinned_time"].filter(key=>Object.hasOwn(metadata,key)).map(key=>[key,metadata[key]])) : undefined;
   return { conversationId: c.conversationId, logicalKey: c.logicalKey, title: c.title, validationStatus: "validated",
     created: timestamp(c.createTime, record.originalToken("create_time")),
     updated: timestamp(c.updateTime, record.originalToken("update_time")),
     currentNodeId: c.currentNodeId, messageCount: c.messages.length, provenance: record.provenance,
-    ...(record.provenance.acquisition?{sourceMetadata}:{}) };
+    ...(exposed?{sourceMetadata}:{}) };
 }
 
 export function messageView(record: ArchiveRecord, m: NormalizedMessage) {
