@@ -6,7 +6,7 @@ import { IndexError } from "../offline/indexed";
 import { RetrievalError, type RetrievalService } from "./service";
 
 const OUTPUT_BYTES=128*1024;
-// Bounded, but above whole-snapshot reverification of a realistic official export (~30 s for ~5,800 conversations).
+// Bounded, but above whole-snapshot reverification of a realistic official export (~30 s for ~270 MB of conversation JSON).
 const TIMEOUT_MS=120_000;
 const hash=z.string().regex(/^[a-f0-9]{64}$/);
 const id=z.string().min(1).max(512);

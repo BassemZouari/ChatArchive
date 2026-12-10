@@ -5,7 +5,7 @@ import { createArchiveServer } from "../../src/mcp/server";
 import type { RetrievalService } from "../../src/mcp/service";
 
 // Exact retrieval reverifies the whole source snapshot synchronously. A real
-// official export of about 5,800 conversations needs roughly 30 seconds, so a
+// official export of about 270 MB of conversation JSON needs roughly 30 seconds, so a
 // completed verification must not be discarded at that size.
 function stubService(elapsedMs: number): RetrievalService {
   const status = async () => {

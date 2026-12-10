@@ -18,7 +18,7 @@ Exit 0: reconciled; 2: partial snapshot; 1: refused/failed. Logs show aggregate 
 
 Limits: 128 MiB per JSON file, 1 GiB total selected input, 1000 selected files, 100000 entries and records, nesting 128, 2 million JSON tokens per source, 16 MiB raw record, 2 GiB projections. The same parser limits apply to the completion manifest before publication; over-limit manifests are refused. JSON files are parsed individually in memory; larger files require future streaming support. ZIP reading uses yauzl lazy entries, strict filenames, size and CRC checks; jsonc-parser checks duplicate members and depth before JSON.parse. Only selected validated root filenames are written. Concurrent hostile local modifications are outside the supported model. Keep directories under user control.
 
-The inherited browser archive remains a separate format. See ADR 0002. Automated tests use synthetic data only. Release 0.2.0 was also accepted locally against one real official export of about 5,800 conversations and real third-party JSON samples. This does not establish account-wide coverage or compatibility with every export variant.
+The inherited browser archive remains a separate format. See ADR 0002. Automated tests use synthetic data only. Release 0.2.0 was also accepted locally against one real official export of several thousand conversations and real third-party JSON samples. This does not establish account-wide coverage or compatibility with every export variant.
 
 
 ## Native pionxzh JSON import

@@ -35,17 +35,19 @@ This is a conceptual view of the offline product, not a live acquisition workflo
 
 ## Supported acquisition direction
 
-ChatArchive accepts locally supplied pionxzh/chatgpt-exporter JSON via the explicit import-pionxzh command. It does not install or operate that exporter, authenticate, or make provider requests. Official exports are an optional alternative: request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. Supported formats and integrity rules are described in [offline import](docs/OFFLINE_IMPORT.md). The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
+ChatArchive accepts locally supplied pionxzh/chatgpt-exporter JSON via the explicit import-pionxzh command. It does not install or operate that exporter, authenticate, or make provider requests. ChatArchive also imports the official ChatGPT data export: request it through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. Supported formats and integrity rules are described in [offline import](docs/OFFLINE_IMPORT.md). The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
 
 ## Install
 
-Install Node.js 24, then download `ChatArchive-0.2.0-offline.zip` and its `.sha256` file from the [latest release](https://github.com/bassemzouari/ChatArchive/releases/latest). Check the SHA-256 before extracting the ZIP to a private application directory, separate from your exports and archives. No npm install, Git or browser is needed to run it.
+Install Node.js 24, then download `ChatArchive-0.2.0-offline.zip` and its `.sha256` file from the [latest release](https://github.com/bassemzouari/ChatArchive/releases/latest). [Verify the SHA-256](docs/OFFLINE_RELEASE_NOTES.md#verify-and-install) before extracting the ZIP to a private application directory, separate from your exports and archives. No npm install, Git or browser is needed to run it.
+
+Create a catalog and an index first with `catalog-init` and `index-init` (see the [offline CLI guide](docs/OFFLINE_CLI.md#unified-snapshot-catalog)), then ingest an export:
 
     .\chatarchive.cmd ingest-export "D:\Private\export.zip" "D:\Private\snapshot" --format official --catalog "D:\Private\catalog" --index "D:\Private\index" --scope personal
 
-Create the catalog and index first with `catalog-init` and `index-init`. On Linux use `sh ./chatarchive.sh`. See the [offline CLI guide](docs/OFFLINE_CLI.md) for import, verification, search, inspection, CSV/JSON/Markdown export, the MCP server and legacy migration.
+On Linux use `sh ./chatarchive.sh`. See the [offline CLI guide](docs/OFFLINE_CLI.md) for import, verification, search, inspection, CSV/JSON/Markdown export, the MCP server and legacy migration.
 
-The release is tested on Windows and Linux in CI with synthetic fixtures. It was also accepted locally against one real official export of about 5,800 conversations; that data never leaves the machine and is not used in tests. Read the [known limitations](docs/OFFLINE_RELEASE_NOTES.md#known-limitations) before relying on it: ChatArchive cannot prove that an export is complete, and every snapshot read verifies the whole snapshot first. To build the package from source, run `npm run package:offline` after the development setup below.
+The release is tested on Windows and Linux in CI with synthetic fixtures. It was also accepted locally against one real official export of several thousand conversations; that data never left the machine and is not used in tests. Read the [known limitations](docs/OFFLINE_RELEASE_NOTES.md#known-limitations) before relying on it: ChatArchive cannot prove that an export is complete, and every snapshot read verifies the whole snapshot first. To build the package from source, run `npm run package:offline` after the development setup below.
 
 ## Development setup
 
