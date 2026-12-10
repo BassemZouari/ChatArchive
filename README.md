@@ -6,7 +6,7 @@
 
 Import supplied conversation exports into a verifiable local archive. Search, inspect and export records through the CLI, or retrieve them through a local read-only MCP server.
 
-[Download v0.2.0](https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0) · [CLI guide](docs/OFFLINE_CLI.md) · [Release notes](docs/OFFLINE_RELEASE_NOTES.md)
+[Download v0.2.0](https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0) · [Documentation (v0.2.0)](https://bassemzouari.github.io/ChatArchive/) · [Release notes](docs/OFFLINE_RELEASE_NOTES.md)
 
 Windows and Linux · Node.js 24 · MIT license
 
