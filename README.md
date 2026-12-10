@@ -1,93 +1,82 @@
-# ChatArchive
+# <img src="docs/assets/readme/folio-mark.svg" width="32" height="32" alt=""> ChatArchive
 
-> Independent continuation of [ChatGPTExporter](https://github.com/siraht/ChatGPTExporter), originally developed by Travis Hinton. The original Git history, authorship and MIT license are preserved. This repository is maintained independently; it is not an official OpenAI product.
+**Preserve your ChatGPT history as verifiable local data.**
 
-ChatArchive is an offline archive for your ChatGPT conversation history. Import the official data export you requested, keep the original evidence verifiable, then search, inspect and export it locally, from the command line or from an AI client over a read-only local MCP server. It never signs in or contacts ChatGPT. The inherited Manifest V3 browser extension is retained only for archive compatibility and synthetic development tests; it is not part of the release.
+Import supplied conversation exports into a verifiable local archive. Search, inspect and export records through the CLI, or retrieve them through a local read-only MCP server.
 
-## At a glance
+[Download v0.2.0](https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0) · [CLI guide](docs/OFFLINE_CLI.md) · [Release notes](docs/OFFLINE_RELEASE_NOTES.md)
 
-**Release 0.2.0** · TypeScript and Node.js 24 · Local-first processing · MIT
+Windows and Linux · Node.js 24 · MIT license
 
-[Download](https://github.com/bassemzouari/ChatArchive/releases/latest) | [Offline CLI](docs/OFFLINE_CLI.md) | [Release notes](docs/OFFLINE_RELEASE_NOTES.md) | [Changelog](CHANGELOG.md) | [Architecture](docs/ARCHITECTURE.md) | [Privacy model](docs/PRIVACY.md) | [CI](https://github.com/bassemzouari/ChatArchive/actions/workflows/ci.yml)
+ChatArchive works offline with exports you supply. It never signs in or retrieves live account data.
 
-The offline interface separates acquisition from archive processing: supply an export locally, preserve source evidence, and build inspectable derived records without signing in or contacting the provider.
+## Quick start
 
-| Capability | Engineering approach |
-| --- | --- |
-| Import | Read supported local conversation exports and validated legacy snapshots. |
-| Preserve | Retain source evidence and graph structure, with explicit provenance and hashes. |
-| Verify | Reconcile archive records against supplied evidence without claiming account-wide completeness. |
-| Retrieve | Search and inspect local records, and generate CSV, JSON or Markdown exports. |
+1. Request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data). Keep the original ZIP private.
+2. Install Node.js 24, then download the [portable ZIP and checksum](https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0). [Verify the SHA-256](docs/OFFLINE_RELEASE_NOTES.md#verify-and-install) before extracting it into a private application directory.
+3. In the extracted application directory, run the three commands below. Replace the paths and search term. Use separate paths under an existing private directory.
 
-### Offline processing model
+~~~powershell
+$e = 'D:\Private\export.zip'
+$s = 'D:\Private\snapshot'
+$q = 'portable'
 
+.\chatarchive.cmd import $e $s
+.\chatarchive.cmd verify $s
+.\chatarchive.cmd search $s --query $q
+~~~
+
+Choose a term you expect to find. On Linux, set equivalent shell variables or use literal paths; replace `.\chatarchive.cmd` with `sh ./chatarchive.sh` in all three commands. No npm installation, Git or browser is required at runtime.
+
+**Expected result:** import and verify report `source_reconciled` for a reconciled snapshot; search returns matching validated records. Account completeness remains `unknown`. Exit codes: 0 for success, 2 for partial source, 1 for failure.
+
+[Supported formats and import rules](docs/OFFLINE_IMPORT.md) · [Complete CLI reference](docs/OFFLINE_CLI.md)
+
+## Capabilities
+
+- **Preserve evidence.** Write-once snapshots retain source bytes, message graphs, provenance and SHA-256 hashes.
+- **Find conversations.** Verified snapshot search and exact indexed retrieval; optional SQLite full-text discovery returns hits without reverifying the source.
+- **Export records.** JSON, CSV and Markdown views with original timestamp tokens and explicit provenance.
+- **Connect AI clients.** Read-only local stdio MCP access with an optional snapshot catalog and index.
+- **Migrate existing archives.** Import supported third-party JSON and migrate validated legacy snapshots without overwriting their source.
+
+
+## How it works
+
+<p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/offline-processing-dark.svg">
-  <img src="docs/assets/readme/offline-processing-light.svg" alt="Offline import preserves source evidence, derives archive and indexes, validates both, and supports local queries and exports from the derived archive.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/archive-flow-dark.svg">
+  <img src="docs/assets/readme/archive-flow-light.svg" alt="The offline importer reads a user-supplied export and preserves source evidence. The source feeds a derived snapshot. Validation reconciles the source and snapshot; local queries and exports use the snapshot.">
 </picture>
+</p>
 
-This is a conceptual view of the offline product, not a live acquisition workflow. The verification scope and supported formats are documented in the offline CLI guide.
+Source bytes are authoritative; normalized records and reports are derived. Indexing is optional and separate from snapshot import. Verification reconciles the supplied source and derived snapshot, not an entire provider account. Indexed discovery is explicitly not reverified; exact indexed retrieval checks the relevant snapshot. The `ingest-export` command composes import, verified catalog registration and indexing when you need a multi-snapshot workflow.
 
-## Supported acquisition direction
+[Architecture](docs/ARCHITECTURE.md) · [Offline CLI and catalog/index contract](docs/OFFLINE_CLI.md)
 
-ChatArchive accepts locally supplied pionxzh/chatgpt-exporter JSON via the explicit import-pionxzh command. It does not install or operate that exporter, authenticate, or make provider requests. ChatArchive also imports the official ChatGPT data export: request it through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data) or applicable managed-workspace export process. Keep the original export private and intact. Supported formats and integrity rules are described in [offline import](docs/OFFLINE_IMPORT.md). The inherited browser acquisition adapter depends on undocumented contracts and is not a supported live bulk-extraction workflow. See [ADR 0001](docs/adr/0001-supported-acquisition.md).
+## Reliability and boundaries
 
-## Install
+- **Offline only:** supported input is a user-supplied official export, explicitly supplied pionxzh/chatgpt-exporter JSON, or a supported legacy snapshot. The inherited browser extension is retained for compatibility and synthetic development tests; live acquisition and the extension are not part of this release. See [ADR 0001](docs/adr/0001-supported-acquisition.md) and the historical [web contract](docs/WEB_CONTRACT.md).
+- **Integrity, not completeness:** verification cannot establish account-wide coverage. Official export assets and account artifacts are not imported.
+- **Local plaintext, not encrypted:** snapshots, indexes, stdout and exports contain plaintext private data. A connected AI client may transmit returned text to its provider; review the data scope before granting access. Keep separate paths and private backups; avoid concurrent writers. Verified snapshot reads may take time because they check the whole snapshot.
 
-Install Node.js 24, then download `ChatArchive-0.2.0-offline.zip` and its `.sha256` file from the [latest release](https://github.com/bassemzouari/ChatArchive/releases/latest). [Verify the SHA-256](docs/OFFLINE_RELEASE_NOTES.md#verify-and-install) before extracting the ZIP to a private application directory, separate from your exports and archives. No npm install, Git or browser is needed to run it.
+See [known limitations](docs/OFFLINE_RELEASE_NOTES.md#known-limitations), the [privacy model](docs/PRIVACY.md) and [security policy](SECURITY.md).
 
-Create a catalog and an index first with `catalog-init` and `index-init` (see the [offline CLI guide](docs/OFFLINE_CLI.md#unified-snapshot-catalog)), then ingest an export:
+## Documentation
 
-    .\chatarchive.cmd ingest-export "D:\Private\export.zip" "D:\Private\snapshot" --format official --catalog "D:\Private\catalog" --index "D:\Private\index" --scope personal
+- **Install or upgrade:** [Release notes](docs/OFFLINE_RELEASE_NOTES.md)
+- **Import data safely:** [Offline import](docs/OFFLINE_IMPORT.md)
+- **Search, export or configure MCP:** [Offline CLI](docs/OFFLINE_CLI.md) · [Local access](docs/LOCAL_ACCESS.md)
+- **Understand storage and provenance:** [Architecture](docs/ARCHITECTURE.md)
+- **Diagnose problems:** [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-On Linux use `sh ./chatarchive.sh`. See the [offline CLI guide](docs/OFFLINE_CLI.md) for import, verification, search, inspection, CSV/JSON/Markdown export, the MCP server and legacy migration.
 
-The release is tested on Windows and Linux in CI with synthetic fixtures. It was also accepted locally against one real official export of several thousand conversations; that data never left the machine and is not used in tests. Read the [known limitations](docs/OFFLINE_RELEASE_NOTES.md#known-limitations) before relying on it: ChatArchive cannot prove that an export is complete, and every snapshot read verifies the whole snapshot first. To build the package from source, run `npm run package:offline` after the development setup below.
-
-## Development setup
-
-Use Node.js 24 LTS (the verified patch is in .node-version), npm 11.17.0, Git, OpenSSL and a Chromium browser. Use synthetic fixtures only; do not load a real signed-in profile in automated tests.
-
-```sh
-git clone https://github.com/bassemzouari/ChatArchive.git
-cd ChatArchive
-npm ci --ignore-scripts
-git config core.hooksPath .githooks
-npm run check
-node --test scripts/privacy-check.test.mjs
-npx --no-install playwright install chromium
-npm run test:e2e
-npm run package
-```
-
-For Windows, make OpenSSL available on PATH (Git for Windows provides it) and optionally set CHATGPT_EXPORTER_CHROME to a compatible Edge executable. The packaged browser test uses a disposable profile and a local synthetic HTTPS server. Do not install a release for real account capture on the basis of these tests.
-
-## Archive and import contract
-
-Raw listing/detail/batch revisions are append-preserving under `source/`. Normalized JSON, Markdown, indexes, and reports are derived and rebuildable. Completion markers are written last and contain hashes of selected conversation artifacts. Local validation is relative to the observed inventory and available data; it cannot prove account-wide completeness.
-
-The audited directory is directly consumable by the unified Agent Session Archive adapter; it does not need a giant synthesized `conversations.json`:
-
-```sh
-asm web-import /private/ChatGPTExport-WORKSPACE-FINGERPRINT \
-  --provider chatgpt-web --account-label personal --dry-run --json
-```
-
-See [Architecture](docs/ARCHITECTURE.md), [web contract](docs/WEB_CONTRACT.md), [privacy model](docs/PRIVACY.md), and [troubleshooting](docs/TROUBLESHOOTING.md) for the operational details.
+[Changelog](CHANGELOG.md) · [CI](https://github.com/bassemzouari/ChatArchive/actions/workflows/ci.yml)
 
 ## Development
 
-```sh
-npm test
-npm run typecheck
-npm run privacy:check -- --index
-node --test scripts/privacy-check.test.mjs
-npm run test:e2e
-npm run package
-```
-
-The project has no runtime package dependencies. Playwright, Vitest, TypeScript, and esbuild are development-only. Contributions must use synthetic fixtures and pass the staged privacy scanner; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Use Node.js 24 LTS (see `.node-version`), npm 11.17.0, Git, OpenSSL and Chromium. Work with synthetic fixtures only. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the full build, hooks, privacy scanner and browser-test instructions. The portable offline package is built with `npm run package:offline`.
 
 ## License and provenance
 
-ChatGPTExporter is MIT licensed. Narrow storage, dashboard, and build primitives were adapted from GrokExporter, and current endpoint/content-shape research was informed by pinned MIT upstream projects. Exact revisions and accepted/rejected ideas are recorded in [UPSTREAM_RESEARCH.md](docs/UPSTREAM_RESEARCH.md).
+[MIT](LICENSE). ChatArchive is maintained independently and is not an official OpenAI product. It builds on [ChatGPTExporter](https://github.com/siraht/ChatGPTExporter), originally developed by Travis Hinton; the original Git history, authorship and license are preserved. Narrow storage, dashboard and build primitives were adapted from GrokExporter; endpoint and content-shape research used pinned MIT upstream projects. The exact upstream revisions, accepted ideas and research are documented in [UPSTREAM_RESEARCH.md](docs/UPSTREAM_RESEARCH.md).
