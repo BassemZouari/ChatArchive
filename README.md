@@ -35,13 +35,18 @@ Choose a term you expect to find. On Linux, set equivalent shell variables or us
 [Supported formats and import rules](docs/OFFLINE_IMPORT.md) · [Complete CLI reference](docs/OFFLINE_CLI.md)
 
 <details>
-<summary>See a verified synthetic import and search</summary>
+<summary>Watch the 10-second synthetic import, verify and search demo</summary>
 
 In a Windows release test with v0.2.0, import and verify both reported one valid conversation and source reconciliation. Search returned one matching record. All three commands exited successfully; account completeness remained unknown.
 
-![Selected search output from the actual synthetic v0.2.0 test: one match, Portable synthetic, account completeness unknown, exit 0.](docs/assets/readme/offline-demo.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/offline-demo.svg">
+  <img src="docs/assets/readme/offline-demo-animated.svg" alt="Three selected command results from an actual synthetic v0.2.0 test: import and verify reconcile one valid conversation; search finds Portable synthetic; account completeness remains unknown.">
+</picture>
 
-*Illustrated excerpt of observed command output, not a live terminal capture or a performance benchmark. The paths in the illustration are relative to the extracted application directory.*
+[Static final result](docs/assets/readme/offline-demo.svg)
+
+*Animated excerpts of observed command output, with edited pacing; not a live terminal recording or a performance benchmark. The paths in the illustration are relative to the extracted application directory.*
 
 </details>
 
