@@ -1,5 +1,7 @@
 # <img src="docs/assets/readme/folio-mark.svg" width="32" height="32" alt=""> ChatArchive
 
+[![CI: current main push workflow](https://github.com/bassemzouari/ChatArchive/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/bassemzouari/ChatArchive/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/bassemzouari/ChatArchive)](https://github.com/bassemzouari/ChatArchive/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-007ec6)](LICENSE)
+
 **Preserve your ChatGPT history as verifiable local data.**
 
 Import supplied conversation exports into a verifiable local archive. Search, inspect and export records through the CLI, or retrieve them through a local read-only MCP server.
@@ -32,6 +34,17 @@ Choose a term you expect to find. On Linux, set equivalent shell variables or us
 
 [Supported formats and import rules](docs/OFFLINE_IMPORT.md) · [Complete CLI reference](docs/OFFLINE_CLI.md)
 
+<details>
+<summary>See a verified synthetic import and search</summary>
+
+In a Windows release test with v0.2.0, import and verify both reported one valid conversation and source reconciliation. Search returned one matching record. All three commands exited successfully; account completeness remained unknown.
+
+![Selected search output from the actual synthetic v0.2.0 test: one match, Portable synthetic, account completeness unknown, exit 0.](docs/assets/readme/offline-demo.svg)
+
+*Illustrated excerpt of observed command output, not a live terminal capture or a performance benchmark. The paths in the illustration are relative to the extracted application directory.*
+
+</details>
+
 ## Capabilities
 
 - **Preserve evidence.** Write-once snapshots retain source bytes, message graphs, provenance and SHA-256 hashes.
@@ -52,7 +65,7 @@ Choose a term you expect to find. On Linux, set equivalent shell variables or us
 
 Source bytes are authoritative; normalized records and reports are derived. Indexing is optional and separate from snapshot import. Verification reconciles the supplied source and derived snapshot, not an entire provider account. Indexed discovery is explicitly not reverified; exact indexed retrieval checks the relevant snapshot. The `ingest-export` command composes import, verified catalog registration and indexing when you need a multi-snapshot workflow.
 
-[Architecture](docs/ARCHITECTURE.md) · [Offline CLI and catalog/index contract](docs/OFFLINE_CLI.md)
+[Offline archive design](docs/adr/0002-offline-archive.md) · [Offline CLI and catalog/index contract](docs/OFFLINE_CLI.md)
 
 ## Reliability and boundaries
 
@@ -67,7 +80,7 @@ See [known limitations](docs/OFFLINE_RELEASE_NOTES.md#known-limitations), the [p
 - **Install or upgrade:** [Release notes](docs/OFFLINE_RELEASE_NOTES.md)
 - **Import data safely:** [Offline import](docs/OFFLINE_IMPORT.md)
 - **Search, export or configure MCP:** [Offline CLI](docs/OFFLINE_CLI.md) · [Local access](docs/LOCAL_ACCESS.md)
-- **Understand storage and provenance:** [Architecture](docs/ARCHITECTURE.md)
+- **Understand storage and provenance:** [Offline archive design](docs/adr/0002-offline-archive.md) · [Legacy extension architecture](docs/ARCHITECTURE.md)
 - **Diagnose problems:** [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 
