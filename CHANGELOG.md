@@ -7,6 +7,7 @@ All notable changes to ChatArchive are recorded here. The project follows [Seman
 ### Added
 
 - JSON views (`list`, `search`, `inspect`, `export`, `catalog-search`) of official snapshots now include `sourceMetadata` with the supplied `gizmo_id`, `gizmo_type`, `is_archived`, `is_starred` and `pinned_time` fields, as pionxzh snapshots already did. Absent fields stay absent. CSV columns for official snapshots are unchanged; legacy snapshots are unaffected.
+- `sourceMetadata` also includes `conversation_template_id` when supplied. Current official exports record project membership there (`g-p-…`) rather than in `gizmo_id`; an explicit `null` is kept as supplied.
 
 ## [0.2.0] - 2026-12-10
 

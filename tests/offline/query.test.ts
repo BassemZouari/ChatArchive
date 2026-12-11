@@ -213,4 +213,18 @@ describe("official source metadata",()=>{
       expect((await readFile(csv,"utf8")).split("\r\n")[0]).not.toContain("sourceMetadata");
     } finally { await rm(root,{recursive:true,force:true}); }
   });
+  it("exposes the project template identity that current official exports use instead of gizmo_id",async()=>{
+    const root=await mkdtemp(path.join(tmpdir(),"chatarchive-official-template-"));
+    try{
+      // Synthetic shape of a current official export: no gizmo_id; project membership as conversation_template_id.
+      const inProject={...conversationDetail({title:"Template project"}),conversation_template_id:"g-p-template",is_archived:false};
+      const outside={...conversationDetail({id:"outside",title:"Outside"}),conversation_template_id:null,is_archived:false};
+      const source=path.join(root,"synthetic.zip"),archive=path.join(root,"snapshot");
+      await writeFile(source,zipSync({"conversations.json":strToU8(JSON.stringify([inProject,outside]))}));
+      run(0,"import",source,archive);
+      expect(JSON.parse(run(0,"inspect",archive,"conversation-1")).rows[0].sourceMetadata).toEqual({conversation_template_id:"g-p-template",is_archived:false});
+      // An explicit null is supplied data (known to be outside a project), distinct from an absent field.
+      expect(JSON.parse(run(0,"inspect",archive,"outside")).rows[0].sourceMetadata).toEqual({conversation_template_id:null,is_archived:false});
+    } finally { await rm(root,{recursive:true,force:true}); }
+  });
 });
