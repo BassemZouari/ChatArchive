@@ -160,7 +160,7 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
           }
           mapping = Object.fromEntries(entries.map(([key, node]) => [key, { ...(node as Record<string, unknown>), children: children.get(key)! }]));
         }
-        detail = parseConversationDetail({ ...item, mapping, title: item.title ?? null, current_node: item.current_node ?? null });
+        detail = parseConversationDetail({ ...item, mapping, title: item.title ?? null, current_node: item.current_node ?? null }, { officialParentOnlyRoot: parentOnly });
         if (parentOnly) row.findings.push("children_derived_from_parent");
       } catch {
         row.status = "invalid"; row.findings.push("invalid_record_envelope"); continue;

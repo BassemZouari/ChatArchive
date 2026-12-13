@@ -41,6 +41,27 @@ describe("official offline snapshots", () => {
     expect(await verifyOfficial(output)).toEqual(result.manifest);
   }));
 
+  it("preserves colon-delimited null roots only for official parent-only graphs", async () => fixture(async root => {
+    const raw = conversationDetail();
+    const variant = (rootId: string, change?: (m: Record<string, Record<string, unknown>>) => void) => {
+      const mapping = Object.fromEntries(Object.entries(raw.mapping).map(([id, { children: _children, ...node }]) => [id === "root-1" ? rootId : id, { ...node, id: id === "root-1" ? rootId : id, parent: node.parent === "root-1" ? rootId : node.parent }])) as Record<string, Record<string, unknown>>;
+      change?.(mapping);
+      return { ...raw, mapping };
+    };
+    const source = await directory(root, [variant("root:synthetic")]);
+    const output = path.join(root, "accepted");
+    const result = await importOfficial(source, output);
+    expect(result.manifest.counts.valid).toBe(1);
+    expect(result.manifest.conversationStatus).toBe("source_reconciled");
+    expect(await readFile(path.join(output, "source", "conversations.json"))).toEqual(await readFile(path.join(source, "conversations.json")));
+    expect(await readFile(path.join(output, recordPath("conversation-1")), "utf8")).toContain("root:synthetic");
+    expect(await verifyOfficial(output)).toEqual(result.manifest);
+    for (const [label, record] of Object.entries({ slash:variant("root:/escape"), emptySegment:variant("root::synthetic"), long:variant("root:"+"a".repeat(252)), keyMismatch:variant("root:synthetic", m=>{m["root:synthetic"]!.id="different:root";}), nonRoot:variant("root-safe", m=>{m["user:1"]={...m["user-1"]!,id:"user:1"};delete m["user-1"];m["assistant-1"]!.parent="user:1";}), messageRoot:variant("root:synthetic",m=>{m["root:synthetic"]!.message=m["user-1"]!.message;}) })) {
+      const p=await directory(path.join(root,label),[record]);
+      expect((await importOfficial(p,path.join(root,label+"-snapshot"))).manifest.counts.valid,label).toBe(0);
+    }
+  }));
+
   it("does not accept damaged parent-only graphs, mixed child encodings or parent-only third-party records", async () => fixture(async root => {
     const raw = conversationDetail();
     const parentOnly = (edit: (mapping: Record<string, Record<string, unknown>>) => void) => {
