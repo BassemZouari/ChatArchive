@@ -152,7 +152,7 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
       try {
         // Official exports may encode every edge only on the child node. Do not
         // repair explicit or mixed child arrays: those still require reciprocity.
-        // Derived sibling lists follow the deterministic source mapping order.
+        // Derived sibling lists follow deterministic JavaScript property enumeration order.
         const entries = Object.entries(item.mapping);
         const parentOnly = kind === "official" && entries.length > 0 && entries.every(([, node]) =>
           isJsonObject(node) && !Object.hasOwn(node, "children") && Object.hasOwn(node, "parent") && Object.hasOwn(node, "message"));

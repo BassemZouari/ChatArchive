@@ -157,16 +157,30 @@ describe("official offline snapshots", () => {
     expect((await importPionxzh(source, path.join(root, "pionxzh-snapshot"))).manifest.counts.valid).toBe(0);
   }));
 
-  it("keeps source mapping order for derived sibling lists", async () => fixture(async root => {
+  it("keeps JavaScript property enumeration order for derived sibling lists", async () => fixture(async root => {
     const raw = conversationDetail();
     const { children: _children, ...user } = raw.mapping["user-1"]!;
     const branch = (id: string) => ({ ...user, id, parent: "root-1", message: { ...user.message!, id: "message-" + id } });
-    const mapping = { "root-1": { id: "root-1", message: null, parent: null }, "user-z": branch("user-z"), "user-a": branch("user-a") };
+    // Write literal JSON member order instead of allowing JSON.stringify to
+    // pre-sort array-index keys. Non-index strings retain insertion order.
+    const entries = [
+      ["root-1", { id: "root-1", message: null, parent: null }],
+      ["10", branch("10")], ["user-z", branch("user-z")],
+      ["01", branch("01")], ["2", branch("2")],
+      ["4294967295", branch("4294967295")], ["user-a", branch("user-a")],
+    ] as const;
+    const literalMapping = "{" + entries.map(([id,node])=>JSON.stringify(id)+":"+JSON.stringify(node)).join(",") + "}";
+    const literal = JSON.stringify([{ ...raw, current_node: "user-a", mapping: null }]).replace('"mapping":null','"mapping":'+literalMapping);
+    const source = path.join(root,"input");
+    await mkdir(source);
+    await writeFile(path.join(source,"conversations.json"),literal);
     const output = path.join(root, "snapshot");
-    const result = await importOfficial(await directory(root, [{ ...raw, current_node: "user-a", mapping }]), output);
+    const result = await importOfficial(source, output);
     expect(result.manifest.counts.valid).toBe(1);
-    const projection = await readFile(path.join(output, recordPath("conversation-1")), "utf8");
-    expect(projection).toMatch(/"childIds":\s*\[\s*"user-z",\s*"user-a"\s*\]/);
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    expect(projection.nodes.find((node:{id:string})=>node.id==="root-1").childIds).toEqual(["2","10","user-z","01","4294967295","user-a"]);
+    expect(await readFile(path.join(output,"source/conversations.json"),"utf8")).toBe(literal);
+    expect(await verifyOfficial(output)).toEqual(result.manifest);
   }));
 
   it("imports exact source bytes, scoped IDs, branches and timestamps; reruns unchanged", async () => fixture(async root => {

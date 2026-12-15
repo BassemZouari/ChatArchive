@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { conversationDetail } from "../fixtures/chatgpt";
-import { recordPath } from "../../src/offline/importer";
+import { recordPath, importOfficial, verifyOfficial } from "../../src/offline/importer";
+import { openArchive } from "../../src/offline/query";
+import { openCatalog, registerSnapshot } from "../../src/offline/catalog";
+import { mixedLegacySource, mixedLegacyManifest, mixedLegacyProjection } from "../fixtures/official-colon-root-mixed-legacy";
 
 const cli = path.resolve("dist/offline/cli.mjs");
 beforeAll(() => { execFileSync(process.execPath, ["scripts/build-offline.mjs"]); });
@@ -24,6 +27,70 @@ async function snapshot(root: string, label: string, rows: unknown[], kind = "pi
   return {archive,id:manifest.snapshotId as string,record:manifest.records[0].recordSha256 as string};
 }
 describe("unified catalog",()=>{
+  it("preserves a mixed historical snapshot and separates repaired catalog observations",async()=>{
+    const root=await mkdtemp(path.join(tmpdir(),"chatarchive-catalog-colon-root-"));
+    try {
+      const legacy=path.join(root,"legacy");
+      const input=path.join(root,"input");
+      const fresh=path.join(root,"fresh");
+      await mkdir(path.join(legacy,"source"),{recursive:true});
+      await mkdir(path.join(legacy,"records"));
+      await mkdir(input);
+      const manifest=JSON.parse(mixedLegacyManifest);
+      const ordinaryPath=recordPath("conversation-normal");
+      const historicalFiles=[
+        ["archive.json",mixedLegacyManifest],
+        ["source/conversations.json",mixedLegacySource],
+        [ordinaryPath,mixedLegacyProjection],
+      ] as const;
+      for(const [name,content] of historicalFiles)await writeFile(path.join(legacy,name),content);
+      await writeFile(path.join(input,"conversations.json"),mixedLegacySource);
+      expect(manifest.counts).toMatchObject({valid:1,invalid:1});
+      expect(await verifyOfficial(legacy)).toEqual(manifest);
+      expect(await importOfficial(input,legacy)).toEqual({manifest,unchanged:true});
+      const old=await openArchive(legacy);
+      const oldIds=[];
+      for await(const record of old.records())oldIds.push(record.conversation.conversationId);
+      expect(oldIds).toEqual(["conversation-normal"]);
+      run(1,"inspect",legacy,"conversation-1");
+
+      const result=await importOfficial(input,fresh);
+      const repaired=JSON.parse(await readFile(path.join(fresh,"archive.json"),"utf8"));
+      expect(repaired).toMatchObject({snapshotId:manifest.snapshotId,projectionRules:"official-colon-null-root-v1",counts:{valid:2,invalid:0}});
+      expect(result.unchanged).toBe(false);
+      expect(await verifyOfficial(fresh)).toEqual(repaired);
+      expect(await importOfficial(input,fresh)).toEqual({manifest:repaired,unchanged:true});
+      expect(await readFile(path.join(fresh,"source/conversations.json"),"utf8")).toBe(mixedLegacySource);
+      expect(await readFile(path.join(fresh,ordinaryPath),"utf8")).toBe(mixedLegacyProjection);
+      const updated=await openArchive(fresh);
+      const freshIds=[];
+      for await(const record of updated.records()){
+        freshIds.push(record.conversation.conversationId);
+        if(record.conversation.conversationId==="conversation-1")expect(record.conversation.nodes.some(node=>node.id==="root:synthetic")).toBe(true);
+      }
+      expect(freshIds.sort()).toEqual(["conversation-1","conversation-normal"]);
+
+      const historicalCatalog=path.join(root,"historical-catalog");
+      run(0,"catalog-init",historicalCatalog);
+      expect(run(2,"catalog-register",historicalCatalog,legacy,"--scope","personal").observations).toBe(1);
+      run(1,"catalog-register",historicalCatalog,fresh,"--scope","personal");
+      // The CLI deliberately sanitizes some failures. Assert the actual
+      // registration error through the catalog API as well.
+      const opened=await openCatalog(historicalCatalog,false);
+      try {
+        await expect(registerSnapshot(opened.root,opened.db,fresh,"personal")).rejects.toThrow("Catalog registration differs from verified snapshot");
+      } finally { opened.db.close(); }
+      expect(run(2,"catalog-verify",historicalCatalog).observations).toBe(1);
+      run(1,"catalog-inspect",historicalCatalog,manifest.snapshotId,"conversation-1");
+      expect(run(2,"catalog-inspect",historicalCatalog,manifest.snapshotId,"conversation-normal","--branch","selected")).toEqual(run(2,"inspect",legacy,"conversation-normal","--branch","selected"));
+      const repairedCatalog=path.join(root,"repaired-catalog");
+      run(0,"catalog-init",repairedCatalog);
+      expect(run(0,"catalog-register",repairedCatalog,fresh,"--scope","personal").observations).toBe(2);
+      expect(run(0,"catalog-verify",repairedCatalog).observations).toBe(2);
+      expect(run(0,"catalog-inspect",repairedCatalog,manifest.snapshotId,"conversation-1","--branch","selected")).toEqual(run(0,"inspect",fresh,"conversation-1","--branch","selected"));
+      for(const [name,content] of historicalFiles)expect(await readFile(path.join(legacy,name),"utf8")).toBe(content);
+    } finally { await rm(root,{recursive:true,force:true}); }
+  },60000);
   it("registers observations idempotently, separates scopes and revisions, and resolves verified content",async()=>{
     const root=await mkdtemp(path.join(tmpdir(),"chatarchive-catalog-"));
     try {
