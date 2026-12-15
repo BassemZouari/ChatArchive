@@ -4,13 +4,20 @@ All notable changes to ChatArchive are recorded here. The project follows [Seman
 
 ## [Unreleased]
 
+## [0.3.0] - release candidate
+
 ### Added
 
 - JSON views (`list`, `search`, `inspect`, `export`, `catalog-search`) of official snapshots now include `sourceMetadata` with the supplied `gizmo_id`, `gizmo_type`, `is_archived`, `is_starred` and `pinned_time` fields, as pionxzh snapshots already did. Absent fields stay absent. CSV columns for official snapshots are unchanged; legacy snapshots are unaffected.
 
+### Fixed
+
+- Accept bounded colon-delimited identifiers only for null-message, null-parent roots in official parent-only graphs. Other invalid identifiers remain invalid.
+- Verify historical unmarked snapshots using their original strict projection rules, preserving partial status and exact source evidence. Fresh repaired snapshots use an explicit projection-rules marker when necessary. Reimport into a new destination; use a separate catalog and index when the historical projection is registered.
+
 ## [0.2.0] - 2026-12-10
 
-First stable release of the offline archive application: the portable package `ChatArchive-0.2.0-offline.zip` for Node.js 24 on Windows and Linux. See [release notes](docs/OFFLINE_RELEASE_NOTES.md) for the supported environment, upgrade notes and known limitations.
+First stable release of the offline archive application: the portable package `ChatArchive-0.2.0-offline.zip` for Node.js 24 on Windows and Linux. See [release notes](https://github.com/bassemzouari/ChatArchive/blob/v0.2.0/docs/OFFLINE_RELEASE_NOTES.md) for the supported environment, upgrade notes and known limitations.
 
 ### Added
 
@@ -50,6 +57,7 @@ Offline technical preview: official export import, verification, list/search/ins
 
 Last release of the inherited ChatGPTExporter browser extension.
 
+[0.3.0]: https://github.com/bassemzouari/ChatArchive/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/bassemzouari/ChatArchive/compare/v0.2.0-preview.2...v0.2.0
 [0.2.0-preview.2]: https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0-preview.2
 [0.1.6]: https://github.com/bassemzouari/ChatArchive/releases/tag/v0.1.6

@@ -4,11 +4,12 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.2.x offline application | Yes |
-| 0.2.0 previews | No; upgrade to 0.2.0 |
+| Latest stable offline application | Yes |
+| Earlier stable offline versions | Best-effort upgrade and compatibility guidance; security fixes are issued for the latest stable version |
+| 0.2.0 previews | No; upgrade to the [latest stable release](https://github.com/bassemzouari/ChatArchive/releases/latest) |
 | Inherited browser extension (0.1.x) | No |
 
-Security fixes are released for the latest 0.2.x version. Maintenance is best-effort, without a response-time guarantee. ChatArchive is local software: it has no network service, and you remain responsible for protecting the machine, archives, indexes and exports.
+Security fixes are released for the latest stable offline version. Maintenance is best-effort, without a response-time guarantee. ChatArchive is local software: it has no network service, and you remain responsible for protecting the machine, archives, indexes and exports.
 
 ## Reporting a vulnerability
 
