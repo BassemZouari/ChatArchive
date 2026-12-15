@@ -27,11 +27,14 @@ interface FileEvidence extends SourceFile {
   recordCount: number | null;
   status: "parsed" | "unsupported_or_invalid";
 }
+const OFFICIAL_COLON_ROOT_RULES = "official-colon-null-root-v1" as const;
+
 export interface OfflineManifest {
   schemaVersion: 1;
   kind: "chatarchive-official-snapshot" | "chatarchive-pionxzh-snapshot";
   acquisition?: { exporter: "pionxzh/chatgpt-exporter"; exporterVersion: null; attribution: "user_declared"; coverage: "supplied_graphs_only" };
   snapshotId: string;
+  projectionRules?: typeof OFFICIAL_COLON_ROOT_RULES;
   accountCompleteness: "unknown";
   assetCompleteness: "not_imported";
   accountArtifacts: "not_imported";
@@ -85,13 +88,14 @@ type Emit = (relative: string, bytes: Uint8Array) => void | Promise<void>;
 
 /** Reconstruct every projection and the manifest using one shared algorithm.
  * Import writes the exact bytes; verification records their expected hashes. */
-async function reconstructSnapshot(selection: SourceSelection, sourceRoot: string, kind: SourceKind, emit: Emit): Promise<OfflineManifest> {
+async function reconstructSnapshot(selection: SourceSelection, sourceRoot: string, kind: SourceKind, emit: Emit, allowOfficialColonRoot: boolean): Promise<OfflineManifest> {
   const snapshotId = digest(prettyJson(kind==="official"?selection.files:{kind,files:selection.files}));
   const records: RecordEvidence[] = [];
   const sources: FileEvidence[] = [];
   const firstById = new Map<string, RecordEvidence>();
   const pathOwners = new Map<string, string>();
   let projectionBytes = 0;
+  let usedOfficialColonRoot = false;
   for (const file of selection.files) {
     let source: unknown;
     let sourceText: string;
@@ -148,7 +152,7 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
       try {
         // Official exports may encode every edge only on the child node. Do not
         // repair explicit or mixed child arrays: those still require reciprocity.
-        // Derived sibling lists follow the deterministic source mapping order.
+        // Derived sibling lists follow deterministic JavaScript property enumeration order.
         const entries = Object.entries(item.mapping);
         const parentOnly = kind === "official" && entries.length > 0 && entries.every(([, node]) =>
           isJsonObject(node) && !Object.hasOwn(node, "children") && Object.hasOwn(node, "parent") && Object.hasOwn(node, "message"));
@@ -160,8 +164,13 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
           }
           mapping = Object.fromEntries(entries.map(([key, node]) => [key, { ...(node as Record<string, unknown>), children: children.get(key)! }]));
         }
-        detail = parseConversationDetail({ ...item, mapping, title: item.title ?? null, current_node: item.current_node ?? null });
-        if (parentOnly) row.findings.push("children_derived_from_parent");
+        detail = parseConversationDetail({ ...item, mapping, title: item.title ?? null, current_node: item.current_node ?? null }, { officialParentOnlyRoot: parentOnly && allowOfficialColonRoot });
+        if (parentOnly) {
+          row.findings.push("children_derived_from_parent");
+          // Record the changed projection rules only when the relaxed parser
+          // actually accepts an identifier that the legacy rules reject.
+          if (allowOfficialColonRoot && entries.some(([key]) => key.includes(":"))) usedOfficialColonRoot = true;
+        }
       } catch {
         row.status = "invalid"; row.findings.push("invalid_record_envelope"); continue;
       }
@@ -202,6 +211,7 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
   const sourceWarnings = [...new Set([...selection.warnings, ...(kind==="pionxzh" && sources.some(file=>file.recordCount===0)?["empty_export_file"]:[])])].sort();
   const manifest: OfflineManifest = {
     schemaVersion: 1, kind: kind==="official"?"chatarchive-official-snapshot":"chatarchive-pionxzh-snapshot", snapshotId,
+    ...(usedOfficialColonRoot ? { projectionRules: OFFICIAL_COLON_ROOT_RULES } : {}),
     ...(kind==="pionxzh"?{acquisition:pionAcquisition}:{}),
     accountCompleteness: "unknown", assetCompleteness: "not_imported", accountArtifacts: "not_imported",
     scope: "supplied_conversation_files_only",
@@ -217,12 +227,12 @@ async function reconstructSnapshot(selection: SourceSelection, sourceRoot: strin
   return manifest;
 }
 
-async function buildSnapshot(input: string, output: string, kind: SourceKind): Promise<OfflineManifest> {
+async function buildSnapshot(input: string, output: string, kind: SourceKind, allowOfficialColonRoot: boolean): Promise<OfflineManifest> {
   const sourceRoot = path.join(output, "source");
   const selection = await copySources(input, sourceRoot, LIMITS, kind);
   await mkdir(path.join(output, "records"), { mode: 0o700 });
   return reconstructSnapshot(selection, sourceRoot, kind, (relative, bytes) =>
-    writeFile(path.join(output, relative), bytes, { flag: "wx", mode: 0o600 }));
+    writeFile(path.join(output, relative), bytes, { flag: "wx", mode: 0o600 }), allowOfficialColonRoot);
 }
 
 /** Shared read-only preflight for explicit local imports and ingestion.
@@ -295,7 +305,10 @@ async function requireSnapshot(target: string) {
   const value = strictJson(new TextDecoder("utf-8", { fatal: true }).decode(await readFile(marker)));
   if (!isJsonObject(value) || value.schemaVersion !== 1 || (value.kind !== "chatarchive-official-snapshot" && value.kind !== "chatarchive-pionxzh-snapshot"))
     throw new Error("Unsupported existing archive schema; preserved without changes");
-  return value.kind==="chatarchive-pionxzh-snapshot"?"pionxzh":"official";
+  const kind: SourceKind = value.kind==="chatarchive-pionxzh-snapshot"?"pionxzh":"official";
+  if (value.projectionRules !== undefined && (kind !== "official" || value.projectionRules !== OFFICIAL_COLON_ROOT_RULES))
+    throw new Error("Unsupported existing archive projection rules; preserved without changes");
+  return { kind, allowOfficialColonRoot: value.projectionRules === OFFICIAL_COLON_ROOT_RULES };
 }
 
 async function importSnapshot(input: string, output: string, kind:SourceKind): Promise<{ manifest: OfflineManifest; unchanged: boolean }> {
@@ -304,15 +317,16 @@ async function importSnapshot(input: string, output: string, kind:SourceKind): P
     await mkdir(target, { mode: 0o700 });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    if (await requireSnapshot(target)!==kind) throw new Error("Existing archive acquisition kind differs");
+    const existing = await requireSnapshot(target);
+    if (existing.kind !== kind) throw new Error("Existing archive acquisition kind differs");
     const temp = await mkdtemp(path.join(path.dirname(target), ".chatarchive-verify-"));
     try {
-      const manifest = await buildSnapshot(source, temp, kind);
+      const manifest = await buildSnapshot(source, temp, kind, existing.allowOfficialColonRoot);
       await compareSnapshot(temp, target);
       return { manifest, unchanged: true };
     } finally { await rm(temp, { recursive: true, force: true }); }
   }
-  return { manifest: await buildSnapshot(source, target, kind), unchanged: false };
+  return { manifest: await buildSnapshot(source, target, kind, kind === "official"), unchanged: false };
 }
 
 export const importOfficial = (input:string, output:string) => importSnapshot(input,output,"official");
@@ -323,7 +337,7 @@ export async function verifyOfficial(output: string): Promise<OfflineManifest> {
   const realTarget = await realpath(target);
   const repo = await realpath(path.resolve(import.meta.dirname, "../.."));
   if (within(repo, realTarget) || within(realTarget, repo)) throw new Error("Keep archive outside the repository");
-  const kind=await requireSnapshot(target);
+  const { kind, allowOfficialColonRoot } = await requireSnapshot(target);
   const source = path.join(realTarget, "source");
   const sourceInfo = await lstat(source);
   if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) throw new Error("Invalid source directory");
@@ -335,7 +349,7 @@ export async function verifyOfficial(output: string): Promise<OfflineManifest> {
   const manifest = await reconstructSnapshot(selection, source, kind, (relative, bytes) => {
     if (expected.has(relative)) throw new Error("Duplicate reconstructed archive path");
     expected.set(relative, digest(bytes));
-  });
+  }, allowOfficialColonRoot);
   compareHashes(expected, await treeHashes(realTarget));
   return manifest;
 }

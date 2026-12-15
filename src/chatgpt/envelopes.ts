@@ -102,11 +102,11 @@ export function parseConversationPage(value: unknown): ChatGptConversationPage {
   };
 }
 
-export function parseConversationDetail(value: unknown): ChatGptConversationDetail {
+export function parseConversationDetail(value: unknown, options: { officialParentOnlyRoot?: boolean } = {}): ChatGptConversationDetail {
   const object = requireRecord(value, "conversation detail");
   const mappingObject = requireRecord(object.mapping, "conversation detail.mapping");
   const mapping: Record<string, ChatGptMappingNode> = Object.create(null);
-  for (const [key, node] of Object.entries(mappingObject)) mapping[key] = parseMappingNode(node, key);
+  for (const [key, node] of Object.entries(mappingObject)) mapping[key] = parseMappingNode(node, key, options.officialParentOnlyRoot === true);
   const id = optionalString(object.id, "conversation detail.id");
   const conversationId = optionalString(object.conversation_id, "conversation detail.conversation_id");
   if (!id && !conversationId) throw new EnvelopeError("conversation detail requires id or conversation_id");
@@ -190,9 +190,15 @@ function parseConversationListItem(value: unknown, index: number): ChatGptConver
   };
 }
 
-function parseMappingNode(value: unknown, key: string): ChatGptMappingNode {
+function parseMappingNode(value: unknown, key: string, officialParentOnlyRoot: boolean): ChatGptMappingNode {
   const object = requireRecord(value, `mapping node ${key}`);
-  const id = requiredIdentifier(object.id, `mapping node ${key}.id`);
+  // Some official parent-only exports use a colon-delimited opaque null-root ID.
+  // It is graph evidence, not a filesystem name. Keep the existing validator for
+  // all other node/message/conversation identifiers and all legacy/live callers.
+  const rootId = object.id;
+  const id = officialParentOnlyRoot && object.parent === null && object.message === null
+    && typeof rootId === "string" && rootId.length <= 256 && /^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)+$/.test(rootId)
+    ? rootId : requiredIdentifier(rootId, `mapping node ${key}.id`);
   if (id !== key) throw new EnvelopeError(`mapping key ${key} does not match node id ${id}`);
   if (!Array.isArray(object.children) || !object.children.every((child) => typeof child === "string" && child.length > 0)) {
     throw new EnvelopeError(`mapping node ${key}.children must be string identifiers`);
