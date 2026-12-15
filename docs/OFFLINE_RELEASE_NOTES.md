@@ -1,6 +1,6 @@
-# ChatArchive 0.2.0
+# ChatArchive 0.3.0
 
-ChatArchive 0.2.0 is the first stable release of the offline archive application. It is an independent, MIT-licensed continuation of ChatGPTExporter. It is not an official OpenAI product and does not sign in to, or retrieve anything from, ChatGPT.
+ChatArchive 0.3.0 adds official export metadata and repairs a narrow class of null-root identifiers while preserving historical snapshots. It is an independent, MIT-licensed continuation of ChatGPTExporter. It is not an official OpenAI product and does not sign in to, or retrieve anything from, ChatGPT.
 
 ## What it does
 
@@ -13,52 +13,51 @@ ChatArchive 0.2.0 is the first stable release of the offline archive application
 
 ## Supported environment
 
-| Area | Supported in 0.2.0 | Qualification |
+| Area | Supported in 0.3.0 | Qualification |
 | --- | --- | --- |
-| Runtime | Node.js 24 (no npm, Git or browser needed at runtime) | CI on Node 24.19.0; local acceptance on Node 24.22.3 |
-| Operating systems | Windows x64 (`chatarchive.cmd`), Linux x64 (`chatarchive.sh`) | CI on `windows-latest` and `ubuntu-latest`; macOS is not tested |
-| Official export | ZIP or extracted directory; `conversations.json` or numbered `conversations-NNN.json` shards starting at 0 or 1; explicit or parent-only node graphs | Synthetic fixtures, plus one real official export of several thousand conversations |
-| pionxzh/chatgpt-exporter JSON | Single file or flat directory of graph objects or arrays | Synthetic fixtures and locally supplied real samples |
+| Runtime | Node.js 24 (no npm, Git or browser needed at runtime) | Pinned qualification on Node 24.19.0; local synthetic tests |
+| Operating systems | Windows x64 (`chatarchive.cmd`), Linux x64 (`chatarchive.sh`) | CI targets `windows-latest` and `ubuntu-latest`; the release candidate requires both quality jobs to pass; macOS is not tested |
+| Official export | ZIP or extracted directory; `conversations.json` or numbered `conversations-NNN.json` shards starting at 0 or 1; explicit or parent-only node graphs | Synthetic fixtures; real-export qualification was performed for 0.2.0, not repeated for 0.3.0 |
+| pionxzh/chatgpt-exporter JSON | Single file or flat directory of graph objects or arrays | Synthetic fixtures; real samples were used for 0.2.0 |
 | Legacy extension archives | Closed schema-version-1 archives in the historical layout | Synthetic fixtures only |
-| MCP | Local stdio, legacy and 2026-07-28 protocol eras | Synthetic tests; real-export smoke test of all six tools |
+| MCP | Local stdio, legacy and 2026-07-28 protocol eras | Synthetic tests; real-export smoke of all six tools was performed for 0.2.0 |
 
-## Changes since 0.2.0-preview.2
+## Changes since 0.2.0
 
-- Accept current official exports, which encode graph edges only on child nodes and number shards from `conversations-000.json`. Earlier builds classified every conversation of such an export as invalid.
-- Raise the MCP cooperative time budget to 120 seconds, so exact retrieval from a realistically sized snapshot is no longer discarded as `TIMEOUT`.
-- `ingest-export` command for local import, verified catalog registration and indexing in one step.
-- Local SQLite snapshot catalog, persistent full-text index, verified exact retrieval, and the read-only stdio MCP server.
-- Native import of pionxzh/chatgpt-exporter JSON with user-declared provenance.
-- Verification of official and pionxzh snapshots in place, without temporary staging files.
-- Ordered-history search and inspection for migrated legacy snapshots.
-- Faster timestamp lookup and projection serialization on long conversations.
+- JSON views of official snapshots expose supplied project/custom GPT and archive, star and pin metadata; CSV columns are unchanged.
+- Accept colon-delimited null roots in official parent-only graphs within the documented identifier constraints. Historical unmarked snapshots retain their original projection rules and verification results.
+- Add synthetic regression coverage for mixed historical snapshots, catalog identity conflicts and deterministic sibling ordering.
 
-The full list is in [CHANGELOG.md](https://github.com/bassemzouari/ChatArchive/blob/v0.2.0/CHANGELOG.md).
+See [CHANGELOG.md](https://github.com/bassemzouari/ChatArchive/blob/v0.3.0/CHANGELOG.md).
+
+## Upgrading from 0.2.0
+
+Keep your original exports and existing snapshots. Older unmarked snapshots continue to verify with their original strict projection rules, including any partial status. To obtain a repaired projection, import the original supplied source into a **new** destination. Do not overwrite an existing snapshot. A repaired snapshot that uses the exception records the projection rules explicitly. Because the snapshot identity still identifies the same source bytes, a catalog already containing the older projection must not register the differing projection under that identity. Use a separate catalog and index for the repaired projection. Older binaries need not verify newly marked snapshots. For rollback, use the retained previous binary, historical snapshots and their original catalog and index; do not point it at new marked snapshots.
 
 ## Upgrading from a preview
 
-Snapshot formats are unchanged since 0.2.0-preview.2, and catalog and index formats are unchanged since they were introduced. Snapshots, catalogs and indexes created by a preview build keep working, with one exception: a preview build classified every conversation of a current-format official export as invalid. Such a snapshot fails verification under 0.2.0 (exit 1) and is never modified. Import the original export again into a **new** snapshot directory, then register and index the new snapshot. If the earlier snapshot was registered in a catalog built with a local preview build, create a new catalog and index and register only the snapshots that verify; registrations cannot be removed. Keep the earlier snapshot as historical evidence or remove it yourself; ChatArchive never deletes it.
+The catalog and index formats are unchanged. Older unmarked snapshots retain their original projection rules, subject to the existing preview compatibility limitation below. Newly repaired snapshots can include a projection-rules marker that earlier binaries do not understand. A preview build classified every conversation of a current-format official export as invalid. Such a snapshot fails verification under 0.2.0 (exit 1) and is never modified. Import the original export again into a **new** snapshot directory, then register and index the new snapshot. If the earlier snapshot was registered in a catalog built with a local preview build, create a new catalog and index and register only the snapshots that verify; registrations cannot be removed. Keep the earlier snapshot as historical evidence or remove it yourself; ChatArchive never deletes it.
 
 ## Known limitations
 
 - **Completeness:** ChatArchive reconciles what the supplied export contains. It cannot prove account-wide completeness. Assets and account artifacts are not imported from official exports.
-- **Unsupported node identifiers:** node identifiers must use only letters, digits, underscores and hyphens. A conversation containing another identifier (for example a `placeholder-request-WEB:` node) is kept as invalid evidence, and the snapshot is reported as partial (exit 2). This affected one conversation in the real export used for acceptance.
+- **Unsupported node identifiers:** identifiers normally use only letters, digits, underscores and hyphens. Official parent-only graphs allow bounded colon-delimited null-message, null-parent roots. Other unsupported identifiers remain invalid evidence and cause partial status (exit 2). See OFFLINE_IMPORT.md for exact constraints.
 - **First shard:** a missing first numbered shard cannot be detected from file names alone. Gaps after the first shard are reported.
-- **Latency:** every snapshot read verifies the whole snapshot first. On the acceptance export (about 270 MB of conversation JSON) and a current desktop, import took about 2.5 minutes and each verified read about 30 to 60 seconds. MCP exact retrieval took about 35 to 40 seconds at that size, and snapshots about four times larger can exceed the 120-second MCP budget; use the CLI for them. Indexed search returned in under a second.
+- **Latency:** every snapshot read verifies the whole snapshot first. In v0.2.0 measurements on the acceptance export (about 270 MB of conversation JSON) and a desktop, import took about 2.5 minutes and each verified read about 30 to 60 seconds. MCP exact retrieval took about 35 to 40 seconds at that size, and snapshots about four times larger can exceed the 120-second MCP budget; use the CLI for them. Indexed search returned in under a second.
 - **Resources:** JSON files are parsed individually in memory, within the documented size limits. Export requires a filesystem that supports hard links. Legacy verification and export may need writable temporary space.
 - **Safety model:** no overwrite, no multi-writer safety, no encryption and no protection against a hostile local writer. Archives, indexes, standard output and exports contain private plaintext.
 - **Excluded:** the inherited browser extension and any live acquisition are not part of this release.
 
 ## Verify and install
 
-Download `ChatArchive-0.2.0-offline.zip` and `ChatArchive-0.2.0-offline.zip.sha256` from the release page into the same folder, and verify the archive before extracting it. In PowerShell, in the download folder (prints `True` if the archive matches):
+Once v0.3.0 is published, download `ChatArchive-0.3.0-offline.zip` and `ChatArchive-0.3.0-offline.zip.sha256` from the release page into the same folder, and verify the archive before extracting it. In PowerShell, in the download folder (prints `True` if the archive matches):
 
-    $expected = ((Get-Content .\ChatArchive-0.2.0-offline.zip.sha256 -Raw).Trim() -split '\s+')[0]
-    (Get-FileHash .\ChatArchive-0.2.0-offline.zip -Algorithm SHA256).Hash -eq $expected
+    $expected = ((Get-Content .\ChatArchive-0.3.0-offline.zip.sha256 -Raw).Trim() -split '\s+')[0]
+    (Get-FileHash .\ChatArchive-0.3.0-offline.zip -Algorithm SHA256).Hash -eq $expected
 
-On Linux, in the download folder (prints `ChatArchive-0.2.0-offline.zip: OK`):
+On Linux, in the download folder (prints `ChatArchive-0.3.0-offline.zip: OK`):
 
-    sha256sum -c ChatArchive-0.2.0-offline.zip.sha256
+    sha256sum -c ChatArchive-0.3.0-offline.zip.sha256
 
 Do not extract the archive if the check fails.
 

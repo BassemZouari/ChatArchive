@@ -6,7 +6,7 @@
 
 Import supplied conversation exports into a verifiable local archive. Search, inspect and export records through the CLI, or retrieve them through a local read-only MCP server.
 
-[Download v0.2.0](https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0) · [Documentation (v0.2.0)](https://bassemzouari.github.io/ChatArchive/) · [Release notes](docs/OFFLINE_RELEASE_NOTES.md)
+[Download latest release](https://github.com/bassemzouari/ChatArchive/releases/latest) · [Documentation](https://bassemzouari.github.io/ChatArchive/) · [Released versions and notes](https://github.com/bassemzouari/ChatArchive/releases)
 
 Windows and Linux · Node.js 24 · MIT license
 
@@ -17,7 +17,7 @@ ChatArchive works offline with exports you supply. It never signs in or retrieve
 **Try without personal data:** [Run the synthetic example](examples/README.md) to import, verify and search three fictional conversations before requesting your own export.
 
 1. Request your data through the [official ChatGPT export procedure](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data). Keep the original ZIP private.
-2. Install Node.js 24, then download the [portable ZIP and checksum](https://github.com/bassemzouari/ChatArchive/releases/tag/v0.2.0). [Verify the SHA-256](docs/OFFLINE_RELEASE_NOTES.md#verify-and-install) before extracting it into a private application directory.
+2. Install Node.js 24, then download the [portable ZIP and checksum](https://github.com/bassemzouari/ChatArchive/releases/latest). Verify the SHA-256 using the instructions on that same release page before extracting it into a private application directory.
 3. In the extracted application directory, run the three commands below. Replace the paths and search term. Use separate paths under an existing private directory.
 
 ~~~powershell
@@ -84,7 +84,7 @@ See [known limitations](docs/OFFLINE_RELEASE_NOTES.md#known-limitations), the [p
 
 ## Documentation
 
-- **Install or upgrade:** [Release notes](docs/OFFLINE_RELEASE_NOTES.md)
+- **Install or upgrade:** [Released versions and notes](https://github.com/bassemzouari/ChatArchive/releases)
 - **Import data safely:** [Offline import](docs/OFFLINE_IMPORT.md)
 - **Search, export or configure MCP:** [Offline CLI](docs/OFFLINE_CLI.md) · [Local access](docs/LOCAL_ACCESS.md)
 - **Understand storage and provenance:** [Offline archive design](docs/adr/0002-offline-archive.md) · [Legacy extension architecture](docs/ARCHITECTURE.md)
