@@ -29,6 +29,15 @@ describe("ChatGPT provider envelopes", () => {
     expect(() => parseConversationDetail(detail)).toThrow("does not match node id");
   });
 
+  it("keeps colon-delimited root identifiers outside the default provider envelope", () => {
+    const detail = conversationDetail();
+    const root = detail.mapping["root-1"]!;
+    delete detail.mapping["root-1"];
+    detail.mapping["root:synthetic"] = { ...root, id: "root:synthetic" };
+    detail.mapping["user-1"]!.parent = "root:synthetic";
+    expect(() => parseConversationDetail(detail)).toThrow("contains invalid characters");
+  });
+
   it("expands the live compact null-root node without tolerating other omissions", () => {
     const compact = conversationDetail() as unknown as { mapping: Record<string, Record<string, unknown>> };
     delete compact.mapping["root-1"]!.parent;

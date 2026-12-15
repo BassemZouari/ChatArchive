@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { importOfficial, importPionxzh, recordPath, strictJson, verifyOfficial } from "../../src/offline/importer";
 import { copySources, LIMITS } from "../../src/offline/source";
 import { conversationDetail } from "../fixtures/chatgpt";
+import { legacyColonRootSource, legacyColonRootManifest } from "../fixtures/official-colon-root-legacy";
 
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await mkdtemp(path.join(tmpdir(), "chatarchive-offline-"));
@@ -37,8 +38,100 @@ describe("official offline snapshots", () => {
     const result = await importOfficial(source, output);
     expect(result.manifest.counts.valid).toBe(1);
     expect(result.manifest.records[0]?.findings).toContain("children_derived_from_parent");
+    expect(result.manifest.projectionRules).toBeUndefined();
     expect(await readFile(path.join(output, "source", "conversations.json"))).toEqual(await readFile(path.join(source, "conversations.json")));
     expect(await verifyOfficial(output)).toEqual(result.manifest);
+  }));
+
+  it("verifies and reuses an exact historical partial snapshot without changing its projection", async () => fixture(async root => {
+    const source = path.join(root, "input");
+    const legacy = path.join(root, "legacy");
+    await mkdir(source);
+    await writeFile(path.join(source, "conversations.json"), legacyColonRootSource);
+    await mkdir(path.join(legacy, "source"), { recursive: true });
+    await mkdir(path.join(legacy, "records"));
+    await writeFile(path.join(legacy, "source", "conversations.json"), legacyColonRootSource);
+    await writeFile(path.join(legacy, "archive.json"), legacyColonRootManifest);
+    const old = JSON.parse(legacyColonRootManifest);
+    expect(await verifyOfficial(legacy)).toEqual(old);
+    expect(await importOfficial(source, legacy)).toEqual({ manifest: old, unchanged: true });
+    expect(await readFile(path.join(legacy, "archive.json"), "utf8")).toBe(legacyColonRootManifest);
+    expect(await readdir(path.join(legacy, "records"))).toEqual([]);
+
+    const repaired = path.join(root, "repaired");
+    const latest = await importOfficial(source, repaired);
+    expect(latest.manifest.counts.valid).toBe(1);
+    expect(latest.manifest.projectionRules).toBe("official-colon-null-root-v1");
+    expect(latest.manifest.snapshotId).toBe(old.snapshotId);
+    expect(await verifyOfficial(repaired)).toEqual(latest.manifest);
+    expect(await importOfficial(source, repaired)).toEqual({ manifest: latest.manifest, unchanged: true });
+
+    // A rules marker selects reconstruction, not trust in a stored manifest.
+    const marker = path.join(repaired, "archive.json");
+    const original = await readFile(marker, "utf8");
+    const unknown = { ...latest.manifest, projectionRules: "unknown-rules" };
+    await writeFile(marker, JSON.stringify(unknown));
+    await expect(verifyOfficial(repaired)).rejects.toThrow("Unsupported existing archive projection rules");
+    const { projectionRules: _rules, ...unmarked } = latest.manifest;
+    await writeFile(marker, JSON.stringify(unmarked));
+    await expect(verifyOfficial(repaired)).rejects.toThrow("Existing snapshot differs or is damaged");
+    await writeFile(marker, original);
+    await writeFile(path.join(legacy, "records", "unexpected.json"), "{}");
+    await expect(verifyOfficial(legacy)).rejects.toThrow("Existing snapshot differs or is damaged");
+    await expect(importOfficial(source, legacy)).rejects.toThrow("Existing snapshot differs or is damaged");
+  }));
+
+  it("preserves colon-delimited null roots only for official parent-only graphs", async () => fixture(async root => {
+    const raw = conversationDetail();
+    const variant = (rootId: string, change?: (m: Record<string, Record<string, unknown>>) => void) => {
+      const mapping = Object.fromEntries(Object.entries(raw.mapping).map(([id, { children: _children, ...node }]) => [id === "root-1" ? rootId : id, { ...node, id: id === "root-1" ? rootId : id, parent: node.parent === "root-1" ? rootId : node.parent }])) as Record<string, Record<string, unknown>>;
+      change?.(mapping);
+      return { ...raw, mapping };
+    };
+    const source = await directory(root, [variant("root:synthetic")]);
+    const output = path.join(root, "accepted");
+    const result = await importOfficial(source, output);
+    expect(result.manifest.counts.valid).toBe(1);
+    expect(result.manifest.conversationStatus).toBe("source_reconciled");
+    expect(result.manifest.projectionRules).toBe("official-colon-null-root-v1");
+    expect(result.manifest.records[0]?.findings).toContain("children_derived_from_parent");
+    expect(await readFile(path.join(output, "source", "conversations.json"))).toEqual(await readFile(path.join(source, "conversations.json")));
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    expect(projection.rootNodeIds).toEqual(["root:synthetic"]);
+    expect(projection.currentNodeId).toBe(raw.current_node);
+    expect(await verifyOfficial(output)).toEqual(result.manifest);
+    const boundary = await importOfficial(await directory(path.join(root, "boundary"), [variant("root:" + "a".repeat(251))]), path.join(root, "boundary-snapshot"));
+    expect(boundary.manifest.counts.valid).toBe(1);
+    expect(boundary.manifest.projectionRules).toBe("official-colon-null-root-v1");
+
+    const invalid = {
+      slash: variant("root:/escape"),
+      emptySegment: variant("root::synthetic"),
+      long: variant("root:" + "a".repeat(252)),
+      keyMismatch: variant("root:synthetic", m => { m["root:synthetic"]!.id = "different:root"; }),
+      nonRoot: variant("root-safe", m => { m["user:1"] = { ...m["user-1"]!, id: "user:1" }; delete m["user-1"]; m["assistant-1"]!.parent = "user:1"; }),
+      nullMessageNonRoot: variant("root:synthetic", m => { m["null:child"] = { id: "null:child", parent: "root:synthetic", message: null }; }),
+      messageRoot: variant("root:synthetic", m => { m["root:synthetic"]!.message = m["user-1"]!.message; }),
+      mixed: variant("root:synthetic", m => { m["root:synthetic"]!.children = ["user-1"]; }),
+      explicit: variant("root:synthetic", m => { m["root:synthetic"]!.children = ["user-1"]; m["user-1"]!.children = ["assistant-1"]; m["assistant-1"]!.children = []; }),
+    };
+    for (const [label, record] of Object.entries(invalid)) {
+      const p = await directory(path.join(root, label), [record]);
+      const rejected = await importOfficial(p, path.join(root, label + "-snapshot"));
+      expect(rejected.manifest.records[0]?.status, label).toBe("invalid");
+      expect(rejected.manifest.records[0]?.findings, label).toContain("invalid_record_envelope");
+    }
+    const twoRoots = variant("root:synthetic", m => { m["other:root"] = { id: "other:root", parent: null, message: null }; });
+    const multiple = await importOfficial(await directory(path.join(root, "two-roots"), [twoRoots]), path.join(root, "two-roots-snapshot"));
+    expect(multiple.manifest.records[0]?.status).toBe("invalid");
+    expect(multiple.manifest.records[0]?.findings).toContain("multiple_roots");
+    const thirdParty = path.join(root, "third-party");
+    await mkdir(thirdParty);
+    await writeFile(path.join(thirdParty, "conversation.json"), JSON.stringify(invalid.explicit));
+    const other = await importPionxzh(thirdParty, path.join(root, "third-party-snapshot"));
+    expect(other.manifest.records[0]?.status).toBe("invalid");
+    expect(other.manifest.records[0]?.findings).toContain("invalid_record_envelope");
+    expect(other.manifest.projectionRules).toBeUndefined();
   }));
 
   it("does not accept damaged parent-only graphs, mixed child encodings or parent-only third-party records", async () => fixture(async root => {
@@ -64,16 +157,30 @@ describe("official offline snapshots", () => {
     expect((await importPionxzh(source, path.join(root, "pionxzh-snapshot"))).manifest.counts.valid).toBe(0);
   }));
 
-  it("keeps source mapping order for derived sibling lists", async () => fixture(async root => {
+  it("keeps JavaScript property enumeration order for derived sibling lists", async () => fixture(async root => {
     const raw = conversationDetail();
     const { children: _children, ...user } = raw.mapping["user-1"]!;
     const branch = (id: string) => ({ ...user, id, parent: "root-1", message: { ...user.message!, id: "message-" + id } });
-    const mapping = { "root-1": { id: "root-1", message: null, parent: null }, "user-z": branch("user-z"), "user-a": branch("user-a") };
+    // Write literal JSON member order instead of allowing JSON.stringify to
+    // pre-sort array-index keys. Non-index strings retain insertion order.
+    const entries = [
+      ["root-1", { id: "root-1", message: null, parent: null }],
+      ["10", branch("10")], ["user-z", branch("user-z")],
+      ["01", branch("01")], ["2", branch("2")],
+      ["4294967295", branch("4294967295")], ["user-a", branch("user-a")],
+    ] as const;
+    const literalMapping = "{" + entries.map(([id,node])=>JSON.stringify(id)+":"+JSON.stringify(node)).join(",") + "}";
+    const literal = JSON.stringify([{ ...raw, current_node: "user-a", mapping: null }]).replace('"mapping":null','"mapping":'+literalMapping);
+    const source = path.join(root,"input");
+    await mkdir(source);
+    await writeFile(path.join(source,"conversations.json"),literal);
     const output = path.join(root, "snapshot");
-    const result = await importOfficial(await directory(root, [{ ...raw, current_node: "user-a", mapping }]), output);
+    const result = await importOfficial(source, output);
     expect(result.manifest.counts.valid).toBe(1);
-    const projection = await readFile(path.join(output, recordPath("conversation-1")), "utf8");
-    expect(projection).toMatch(/"childIds":\s*\[\s*"user-z",\s*"user-a"\s*\]/);
+    const projection = JSON.parse(await readFile(path.join(output, recordPath("conversation-1")), "utf8"));
+    expect(projection.nodes.find((node:{id:string})=>node.id==="root-1").childIds).toEqual(["2","10","user-z","01","4294967295","user-a"]);
+    expect(await readFile(path.join(output,"source/conversations.json"),"utf8")).toBe(literal);
+    expect(await verifyOfficial(output)).toEqual(result.manifest);
   }));
 
   it("imports exact source bytes, scoped IDs, branches and timestamps; reruns unchanged", async () => fixture(async root => {
