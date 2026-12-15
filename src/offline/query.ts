@@ -138,7 +138,7 @@ export function conversationView(record: ArchiveRecord) {
   const c = record.conversation;
   const metadata=c.extensions.chatgpt as Record<string,unknown>;
   const exposed=record.provenance.acquisition !== undefined || record.sourceMetadataSupplied === true;
-  const sourceMetadata=exposed ? Object.fromEntries(["gizmo_id","gizmo_type","is_archived","is_starred","pinned_time"].filter(key=>Object.hasOwn(metadata,key)).map(key=>[key,metadata[key]])) : undefined;
+  const sourceMetadata=exposed ? Object.fromEntries(["gizmo_id","gizmo_type","conversation_template_id","is_archived","is_starred","pinned_time"].filter(key=>Object.hasOwn(metadata,key)).map(key=>[key,metadata[key]])) : undefined;
   return { conversationId: c.conversationId, logicalKey: c.logicalKey, title: c.title, validationStatus: "validated",
     created: timestamp(c.createTime, record.originalToken("create_time")),
     updated: timestamp(c.updateTime, record.originalToken("update_time")),

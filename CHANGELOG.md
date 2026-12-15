@@ -4,6 +4,10 @@ All notable changes to ChatArchive are recorded here. The project follows [Seman
 
 ## [Unreleased]
 
+### Added
+
+- `sourceMetadata` also includes `conversation_template_id` when supplied. Current official exports record project membership there (`g-p-…`) rather than in `gizmo_id`; an explicit `null` is kept as supplied.
+
 ## [0.3.0] - release candidate
 
 ### Added
